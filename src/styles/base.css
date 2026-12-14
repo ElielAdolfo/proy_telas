@@ -111,7 +111,7 @@ button {
 .jn-screen .btn-rojo-jornada:disabled {
   background-color: #fca5a5;
   border-color: #fca5a5;
-  color: #7f1d1d;
+  color: #ff7e7e;
   opacity: 0.75;
   cursor: not-allowed;
 }

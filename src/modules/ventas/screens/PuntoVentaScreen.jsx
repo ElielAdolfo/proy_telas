@@ -35,6 +35,15 @@ import {
   redondearMetros,
   redondearBs,
 } from '../../../shared/services/ventas/arqueo'
+// CLASES NUEVAS: venta sin conexión (cola local) y estado de conectividad
+import {
+  registrarVentaResiliente,
+  listarCola,
+  reintentarRegistro,
+  eliminarRegistroCola,
+  contarVentasPendientes,
+} from '../../../shared/services/ventas/ventasOfflineService'
+import { useConnectividad } from '../../../shared/contexts/ConnectividadContext'
 
 const MODULE_KEY = 'ventas_pos'
 
@@ -784,6 +793,30 @@ export default function PuntoVentaScreen() {
   } = useAuth()
   const toast = useToast()
 
+  // CONECTIVIDAD (clase nueva): ventas guardadas sin conexión + estado de red
+  const conectividad = useConnectividad()
+  const { pendientes, sincronizarAhora, sincronizando, sinConexion } = conectividad
+  const [colaVisible, setColaVisible] = useState(false)
+  const [colaRegistros, setColaRegistros] = useState([])
+  const [colaCargando, setColaCargando] = useState(false)
+
+  // Refresca la lista local cuando cambia la cantidad pendiente
+  useEffect(() => {
+    try {
+      setColaRegistros(listarCola(envId))
+    } catch {
+      /* la cola local es opcional */
+    }
+  }, [pendientes, envId])
+
+  const refrescarCola = () => {
+    try {
+      setColaRegistros(listarCola(envId))
+    } catch {
+      /* la cola local es opcional */
+    }
+  }
+
   const [selectedCompanyId, setSelectedCompanyId] = useState('')
   const [selectedBranchId, setSelectedBranchId] = useState('')
   const [branchesList, setBranchesList] = useState([])
@@ -1489,7 +1522,7 @@ export default function PuntoVentaScreen() {
       const totalFinalVenta = totalCarritoPOS(itemsFinales)
 
       const efectivoQueIngresa = redondearArriba2(Math.max(0, efectivoRecibidoN - cambio))
-      const res = await registrarVenta(envId, {
+      const res = await registrarVentaResiliente(envId, {
         companyId,
         branchId,
         branchNombre: branch?.name || '',
@@ -1507,7 +1540,13 @@ export default function PuntoVentaScreen() {
         },
         actor,
       })
-      toast.success(`Venta ${res.codigo} registrada: ${formatBs(totalFinalVenta)} Bs`)
+      if (res?.offline) {
+        toast.warning(
+          `SIN CONEXIÓN: venta ${res.codigo} guardada en el equipo (${formatBs(totalFinalVenta)} Bs). Se enviará automáticamente al reconectar.`
+        )
+      } else {
+        toast.success(`Venta ${res.codigo} registrada: ${formatBs(totalFinalVenta)} Bs`)
+      }
       setCobro(null)
       setCart([])
       setInfoAbiertaIdx(null)
@@ -1715,6 +1754,23 @@ export default function PuntoVentaScreen() {
           teoricoCaja
         )} Bs`}
       />
+
+      {/* VENTAS SIN CONEXIÓN (clase nueva ventasOfflineService) */}
+      {(pendientes > 0 || colaRegistros.some((r) => r.estado === "ERROR")) ? (
+        <button
+          type="button"
+          className="chip-offline-pos"
+          onClick={() => {
+            refrescarCola()
+            setColaVisible(true)
+          }}
+        >
+          <Icon name="wifi-off" size={14} />
+          {colaRegistros.some((r) => r.estado === "ERROR")
+            ? `Ventas sin conexión: ${pendientes} pendiente(s) y ${colaRegistros.filter((r) => r.estado === "ERROR").length} con error — revisar`
+            : `Ventas sin conexión pendientes de enviar: ${pendientes} — revisar`}
+        </button>
+      ) : null}
 
       {isSuperAdmin ? (
         <div className="toolbar">
@@ -2843,6 +2899,110 @@ export default function PuntoVentaScreen() {
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* MODAL: ventas guardadas SIN CONEXIÓN (clase nueva ventasOfflineService) */}
+      <Modal open={colaVisible} onClose={() => setColaVisible(false)} title="Ventas sin conexión (cola local del equipo)" size="lg">
+        <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={async () => {
+              await sincronizarAhora()
+              refrescarCola()
+            }}
+            disabled={sincronizando || pendientes === 0}
+          >
+            <Icon name="refresh" size={14} /> {sincronizando ? "Sincronizando…" : `Enviar ${pendientes} pendiente(s) ahora`}
+          </button>
+          <button type="button" className="btn btn-outline btn-sm" onClick={refrescarCola}>
+            <Icon name="history" size={14} /> Refrescar lista
+          </button>
+        </div>
+
+        {colaRegistros.length === 0 ? (
+          <EmptyState
+            icon="check-circle"
+            title="Nada pendiente"
+            description="No hay ventas guardadas sin conexión en este equipo."
+          />
+        ) : (
+          <div className="table-wrap table-scroll">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Código provisional</th>
+                  <th>Guardada</th>
+                  <th>Estado</th>
+                  <th className="num">Ítems</th>
+                  <th>Detalle</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody>
+                {colaRegistros.map((registro) => (
+                  <tr key={registro.idLocal}>
+                    <td>
+                      <strong>{registro.codigoProvisional}</strong>
+                      <div className="cell-sub">Fecha operativa: {registro.fechaOperativa}</div>
+                    </td>
+                    <td>{new Date(registro.creadoEn).toLocaleString("es-BO")}</td>
+                    <td>
+                      <span className={`badge ${registro.estado === "PENDIENTE" ? "badge-warning" : "badge-danger"}`}>
+                        {registro.estado === "PENDIENTE" ? "Por enviar" : "Con error"}
+                      </span>
+                    </td>
+                    <td className="num">{registro.payload?.items?.length || 0}</td>
+                    <td className="cell-sub">
+                      {registro.error
+                        ? registro.error
+                        : `Total aprox: ${formatBs(registro.payload?.total || 0)} Bs`}
+                    </td>
+                    <td className="cell-actions">
+                      {registro.estado === "ERROR" ? (
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          onClick={() => {
+                            reintentarRegistro(envId, registro.idLocal)
+                            refrescarCola()
+                          }}
+                        >
+                          Reintentar
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="btn btn-danger-soft btn-sm"
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              "¿Quitar esta venta de la cola local? La venta NO fue registrada en el sistema."
+                            )
+                          ) {
+                            eliminarRegistroCola(envId, registro.idLocal)
+                            refrescarCola()
+                          }
+                        }}
+                      >
+                        Quitar
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <div className="alert alert-info" style={{ marginTop: 12 }}>
+          <Icon name="info" size={15} />
+          <span>
+            Estas ventas se guardaron cuando no había internet. Al reconectar se envían
+            automáticamente EN ORDEN con el registro normal (stock, caja e inventario).
+            Use «Quitar» solo si la venta se tomó sin conexión por error y no corresponde registrarla.
+          </span>
+        </div>
       </Modal>
     </div>
   )

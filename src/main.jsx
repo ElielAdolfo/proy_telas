@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom'
 import App from './App'
 import { EnvironmentProvider } from './shared/contexts/EnvironmentContext'
 import { ToastProvider } from './shared/contexts/ToastContext'
+import { ConnectividadProvider } from './shared/contexts/ConnectividadContext'
 import { ConfirmProvider } from './shared/contexts/ConfirmContext'
 import { AuthProvider } from './shared/contexts/AuthContext'
 import './styles/index.css'
@@ -12,13 +13,16 @@ ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <EnvironmentProvider>
       <ToastProvider>
-        <ConfirmProvider>
-          <AuthProvider>
-            <BrowserRouter>
-              <App />
-            </BrowserRouter>
-          </AuthProvider>
-        </ConfirmProvider>
+        {/* Conectividad global: fondo rojo sin internet + sincronización de ventas offline */}
+        <ConnectividadProvider>
+          <ConfirmProvider>
+            <AuthProvider>
+              <BrowserRouter>
+                <App />
+              </BrowserRouter>
+            </AuthProvider>
+          </ConfirmProvider>
+        </ConnectividadProvider>
       </ToastProvider>
     </EnvironmentProvider>
   </React.StrictMode>

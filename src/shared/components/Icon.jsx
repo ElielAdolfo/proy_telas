@@ -342,6 +342,56 @@ export const ICONS = {
     </>
   ),
   play: <polygon points="6 3 20 12 6 21 6 3" />,
+
+  // --- Iconos nuevos: notificaciones, conectividad y reportes ---
+  bell: (
+    <>
+      <path d="M10.268 21a2 2 0 0 0 3.464 0" />
+      <path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" />
+    </>
+  ),
+  wifi: (
+    <>
+      <path d="M12 20h.01" />
+      <path d="M2 8.82a15 15 0 0 1 20 0" />
+      <path d="M5 12.859a10 10 0 0 1 14 0" />
+      <path d="M8.5 16.429a5 5 0 0 1 7 0" />
+    </>
+  ),
+  'wifi-off': (
+    <>
+      <line x1="2" x2="22" y1="2" y2="22" />
+      <path d="M8.5 16.5a5 5 0 0 1 7 0" />
+      <path d="M2 8.82a15 15 0 0 1 4.17-2.65" />
+      <path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76" />
+      <path d="M16.85 11.25a10 10 0 0 1 2.22 1.68" />
+      <path d="M18.6 13.5a10 10 0 0 0-5.21-1.42" />
+      <path d="M3 12a10 10 0 0 1 2.5-2.5" />
+    </>
+  ),
+  'file-pdf': (
+    <>
+      <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z" />
+      <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+      <path d="M9 15h2a1.5 1.5 0 0 0 0-3H9v6" />
+    </>
+  ),
+  'file-excel': (
+    <>
+      <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z" />
+      <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+      <path d="m10 11 4 6" />
+      <path d="m14 11-4 6" />
+    </>
+  ),
+  table: (
+    <>
+      <rect width="18" height="18" x="3" y="3" rx="2" />
+      <path d="M3 9h18" />
+      <path d="M3 15h18" />
+      <path d="M9 3v18" />
+    </>
+  ),
 }
 
 export const ICON_NAMES = Object.keys(ICONS)

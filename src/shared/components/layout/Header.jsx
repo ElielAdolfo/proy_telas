@@ -26,6 +26,7 @@ import { useEnvironment } from '../../contexts/EnvironmentContext'
 import { initials, formatDate } from '../../utils/format'
 import { StatusBadge } from '../Common'
 import { Modal } from '../Modal'
+import { CampanaNotificaciones } from './CampanaNotificaciones'
 
 // Umbrales de espacio disponible (px) del contenedor de la cabecera
 const STATE_A_MIN = 1024
@@ -543,6 +544,9 @@ export function Header({ onOpenSidebar, onLogout }) {
           {roleInHeader ? <RolePicker /> : null}
         </div>
       )}
+
+      {/* Campana de notificaciones (clase nueva) */}
+      <CampanaNotificaciones />
 
       <UserMenu
         onLogout={onLogout}

@@ -12,7 +12,10 @@ import {
   listarVentasDelDia,
   agruparVentasPorUsuario,
 } from '../../../shared/services/ventas/reportesService'
-import { crearPdfVentasDiaPorUsuario } from '../../../shared/utils/reportesPdf'
+import {
+  agruparVentasPorSucursal,
+  construirReporteVentasDia,
+} from '../../../shared/services/ventas/reportesVentasDia'
 import PdfViewer from '../../../shared/components/pdf/PdfViewer'
 
 const MODULE_KEY = 'ventas_reporte_ventas_dia'
@@ -23,6 +26,10 @@ const estilos = `
 .rvd-filter { display:flex; flex-direction:column; gap:5px; min-width:0; }
 .rvd-filter label { font-size:12px; color:var(--text-muted); }
 .rvd-actions { display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap; }
+.rvd-seg { display:inline-flex; border:1px solid var(--border-color); border-radius:10px; overflow:hidden; width:max-content; max-width:100%; }
+.rvd-seg button { display:inline-flex; align-items:center; gap:6px; padding:8px 14px; border:none; background:var(--surface-card,#fff); color:var(--text); font-size:12.5px; font-weight:600; cursor:pointer; }
+.rvd-seg button + button { border-left:1px solid var(--border-color); }
+.rvd-seg button.active { background:var(--primary,#059669); color:#fff; }
 .rvd-summary { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
 .rvd-stat { padding:12px; border:1px solid var(--border-color); border-radius:10px; background:var(--surface-card); min-width:0; }
 .rvd-stat span { display:block; font-size:11px; color:var(--text-muted); }
@@ -33,8 +40,10 @@ const estilos = `
 .rvd-table th { background:var(--surface-2); color:var(--text-muted); }
 .rvd-table .num { text-align:right; white-space:nowrap; }
 .rvd-table tfoot { font-weight:700; background:var(--surface-2); }
+.rvd-sucursal-head { padding:10px 12px; background:var(--surface-2); font-weight:800; font-size:12.5px; color:var(--primary,#059669); border-bottom:1px solid var(--border-color); }
 .rvd-mobile { display:none; flex-direction:column; gap:9px; }
 .rvd-card { padding:12px; border:1px solid var(--border-color); border-radius:10px; display:flex; flex-direction:column; gap:8px; }
+.rvd-card-titulo { font-weight:800; color:var(--primary,#059669); font-size:13px; }
 .rvd-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
 .rvd-grid span { display:block; color:var(--text-muted); font-size:10px; }
 .rvd-grid strong { display:block; font-size:13px; }
@@ -68,6 +77,7 @@ export default function ReporteVentasDiaScreen() {
     visibleCompanies,
     activeCompany,
     branchOptions,
+    profile,
     can,
   } = useAuth()
 
@@ -77,6 +87,7 @@ export default function ReporteVentasDiaScreen() {
   const [selectedBranchId, setSelectedBranchId] = useState('')
   const [sucursalesAdmin, setSucursalesAdmin] = useState([])
   const [fecha, setFecha] = useState(fechaOperativaISO())
+  const [vista, setVista] = useState('usuario') // 'usuario' | 'sucursal'
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(false)
   const [pdf, setPdf] = useState(null)
@@ -178,13 +189,23 @@ export default function ReporteVentasDiaScreen() {
             )
           : sucursalesAutorizadas
 
-        const resumen = agruparVentasPorUsuario(
+        const resumenUsuario = agruparVentasPorUsuario(
+          ventas,
+          sucursalesReporte
+        )
+
+        const resumenSucursal = agruparVentasPorSucursal(
           ventas,
           sucursalesReporte
         )
 
         if (!cancelled) {
-          setData({ ventas, ...resumen })
+          setData({
+            ventas,
+            usuarios: resumenUsuario.usuarios,
+            total: resumenUsuario.total,
+            sucursalesDetalle: resumenSucursal.sucursales,
+          })
         }
       } catch (error) {
         if (!cancelled) {
@@ -192,6 +213,7 @@ export default function ReporteVentasDiaScreen() {
           setData({
             ventas: [],
             usuarios: [],
+            sucursalesDetalle: [],
             total: {
               cantidadVentas: 0,
               totalBs: 0,
@@ -217,26 +239,49 @@ export default function ReporteVentasDiaScreen() {
     sucursalesAutorizadas,
   ])
 
+  const construirReporte = () =>
+    construirReporteVentasDia({
+      vista,
+      empresaNombre: company?.name || '',
+      usuarioNombre: profile?.fullName || profile?.username || '',
+      fecha,
+      sucursalLabel,
+      usuarios: data?.usuarios || [],
+      sucursalesDetalle: data?.sucursalesDetalle || [],
+      total: data?.total || {},
+    })
+
   const generarPdf = () => {
     if (!data || !company) return
 
     try {
-      const blob = crearPdfVentasDiaPorUsuario({
-        empresaNombre: company.name,
-        fecha,
-        sucursalNombre: sucursalLabel,
-        usuarios: data.usuarios,
-        total: data.total,
-      })
+      const { blob, fileName } = construirReporte().generarPdf(
+        vista === 'sucursal' ? 'ventas-por-sucursal' : 'ventas-por-usuario'
+      )
 
-      setPdf({
-        blob,
-        fileName: `ventas-por-usuario-${fecha}.pdf`,
-      })
+      setPdf({ blob, fileName })
     } catch (error) {
       toast.error(error.message || 'No se pudo generar el PDF.')
     }
   }
+
+  const descargarExcel = () => {
+    if (!data || !company) return
+
+    try {
+      const nombre = construirReporte().descargarExcel(
+        vista === 'sucursal' ? 'ventas-por-sucursal' : 'ventas-por-usuario'
+      )
+      toast.success(`Excel generado: ${nombre}`)
+    } catch (error) {
+      toast.error(error.message || 'No se pudo generar el Excel.')
+    }
+  }
+
+  const sinMovimientos =
+    vista === 'usuario'
+      ? (data?.usuarios?.length || 0) === 0
+      : (data?.sucursalesDetalle?.length || 0) === 0
 
   if (!canView) return null
 
@@ -246,8 +291,8 @@ export default function ReporteVentasDiaScreen() {
 
       <PageHeader
         icon="users"
-        title="Ventas del día por usuario"
-        description="Consulta las ventas completadas y anuladas de cada vendedor."
+        title="Ventas del día por usuario y sucursal"
+        description="Consulta las ventas completadas y anuladas del día agrupadas por vendedor o por sucursal, y expórtalas a PDF o Excel."
       />
 
       <section className="rvd-filters">
@@ -298,6 +343,25 @@ export default function ReporteVentasDiaScreen() {
       </section>
 
       <div className="rvd-actions">
+        <div className="rvd-seg" role="group" aria-label="Agrupar reporte por">
+          <button
+            type="button"
+            className={vista === 'usuario' ? 'active' : ''}
+            onClick={() => setVista('usuario')}
+          >
+            <Icon name="users" size={14} /> Por usuario
+          </button>
+          <button
+            type="button"
+            className={vista === 'sucursal' ? 'active' : ''}
+            onClick={() => setVista('sucursal')}
+          >
+            <Icon name="store" size={14} /> Por sucursal
+          </button>
+        </div>
+      </div>
+
+      <div className="rvd-actions">
         <button
           className="btn btn-outline"
           onClick={() => setFecha(fechaOperativaISO())}
@@ -307,9 +371,17 @@ export default function ReporteVentasDiaScreen() {
         </button>
 
         <button
+          className="btn btn-outline"
+          onClick={descargarExcel}
+          disabled={loading || !data || !company || sinMovimientos}
+        >
+          <Icon name="file-excel" size={15} /> Descargar Excel
+        </button>
+
+        <button
           className="btn btn-primary"
           onClick={generarPdf}
-          disabled={loading || !data || !company}
+          disabled={loading || !data || !company || sinMovimientos}
         >
           <Icon name="file-pdf" size={15} /> Generar y ver PDF
         </button>
@@ -355,16 +427,19 @@ export default function ReporteVentasDiaScreen() {
           </section>
 
           <div>
-            Fecha: {fecha} · {sucursalLabel} · {data.usuarios.length} usuario(s)
+            Fecha: {fecha} · {sucursalLabel} ·{' '}
+            {vista === 'usuario'
+              ? `${data.usuarios.length} usuario(s)`
+              : `${data.sucursalesDetalle.length} sucursal(es)`}
           </div>
 
-          {data.usuarios.length === 0 ? (
+          {sinMovimientos ? (
             <EmptyState
               icon="inbox"
               title="No hay movimientos"
               description="No existen ventas para la fecha y las sucursales seleccionadas."
             />
-          ) : (
+          ) : vista === 'usuario' ? (
             <>
               <div className="rvd-table-wrap">
                 <table className="rvd-table">
@@ -431,6 +506,91 @@ export default function ReporteVentasDiaScreen() {
                   </article>
                 ))}
               </div>
+            </>
+          ) : (
+            <>
+              {data.sucursalesDetalle.map((sucursal) => (
+                <div key={sucursal.branchId}>
+                  <div className="rvd-table-wrap">
+                    <div className="rvd-sucursal-head">
+                      <Icon name="store" size={13} /> {sucursal.branchNombre}
+                    </div>
+                    <table className="rvd-table">
+                      <thead>
+                        <tr>
+                          <th>Vendedor</th>
+                          <th className="num">Ventas</th>
+                          <th className="num">Total Bs</th>
+                          <th className="num">Anuladas</th>
+                          <th className="num">Anulado Bs</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {sucursal.usuarios.map((item) => (
+                          <tr key={item.usuarioId}>
+                            <td>
+                              <strong>{item.usuarioNombre}</strong>
+                              <div>{item.usuarioUsername && `@${item.usuarioUsername}`}</div>
+                            </td>
+                            <td className="num">{item.cantidadVentas}</td>
+                            <td className="num">{formatBs(item.totalBs)}</td>
+                            <td className="num">{item.cantidadAnuladas}</td>
+                            <td className="num">{formatBs(item.anuladasBs)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr>
+                          <td>TOTAL {sucursal.branchNombre}</td>
+                          <td className="num">{sucursal.cantidadVentas}</td>
+                          <td className="num">{formatBs(sucursal.totalBs)}</td>
+                          <td className="num">{Math.round(Number(sucursal.cantidadAnuladas) || 0)}</td>
+                          <td className="num">{formatBs(sucursal.anuladasBs)}</td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+
+                  <div className="rvd-mobile">
+                    <article className="rvd-card">
+                      <strong className="rvd-card-titulo">{sucursal.branchNombre}</strong>
+                      {sucursal.usuarios.map((item) => (
+                        <div key={item.usuarioId}>
+                          <strong>{item.usuarioNombre}</strong>
+                          <div className="rvd-grid">
+                            <div>
+                              <span>Ventas</span>
+                              <strong>{item.cantidadVentas}</strong>
+                            </div>
+                            <div>
+                              <span>Total vendido</span>
+                              <strong>{formatBs(item.totalBs)} Bs</strong>
+                            </div>
+                            <div>
+                              <span>Anuladas</span>
+                              <strong>{item.cantidadAnuladas}</strong>
+                            </div>
+                            <div>
+                              <span>Monto anulado</span>
+                              <strong>{formatBs(item.anuladasBs)} Bs</strong>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                      <div className="rvd-grid">
+                        <div>
+                          <span>Total sucursal</span>
+                          <strong>{formatBs(sucursal.totalBs)} Bs</strong>
+                        </div>
+                        <div>
+                          <span>Anulado sucursal</span>
+                          <strong>{formatBs(sucursal.anuladasBs)} Bs</strong>
+                        </div>
+                      </div>
+                    </article>
+                  </div>
+                </div>
+              ))}
             </>
           )}
         </>

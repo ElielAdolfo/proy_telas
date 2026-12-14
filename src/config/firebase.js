@@ -11,7 +11,13 @@
 
 import { initializeApp, getApps } from 'firebase/app'
 import { getAuth, connectAuthEmulator } from 'firebase/auth'
-import { getFirestore, connectFirestoreEmulator } from 'firebase/firestore'
+import {
+  getFirestore,
+  initializeFirestore,
+  connectFirestoreEmulator,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+} from 'firebase/firestore'
 
 const USE_EMULATORS = import.meta.env.VITE_USE_EMULATORS === 'true'
 
@@ -96,8 +102,36 @@ export function getAuthInstance(envId) {
   return auth
 }
 
+/**
+ * CACHE PERSISTENTE OFFLINE (CLASE NUEVA AQUÍ): Firestore guarda los datos en
+ * IndexedDB del dispositivo. Así el Punto de Venta (y todo el sistema) puede
+ * LEER los últimos datos SIN INTERNET y las escrituras se encolan y envían
+ * solas al reconectar. Complementa la cola local de ventasOfflineService.
+ */
+const firestorePorApp = {}
+
+function inicializarFirestoreOffline(app) {
+  if (firestorePorApp[app.name]) return firestorePorApp[app.name]
+
+  let db
+  try {
+    db = initializeFirestore(app, {
+      localCache: persistentLocalCache({
+        tabManager: persistentMultipleTabManager(),
+      }),
+    })
+  } catch {
+    // Si IndexedDB no está disponible (contexto inseguro) o la instancia ya
+    // existía con otra configuración, se usa Firestore normal.
+    db = getFirestore(app)
+  }
+
+  firestorePorApp[app.name] = db
+  return db
+}
+
 export function getDbInstance(envId) {
-  const db = getFirestore(getFirebaseApp(envId))
+  const db = inicializarFirestoreOffline(getFirebaseApp(envId))
   if (USE_EMULATORS && !firestoreEmulatorConnected.has(envId)) {
     firestoreEmulatorConnected.add(envId)
     try {

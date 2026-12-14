@@ -7,3 +7,5 @@ dist
 .DS_Store
 .firebase
 emulator-data
+
+serviceAccountKey.json

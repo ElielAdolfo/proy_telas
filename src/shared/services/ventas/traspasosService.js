@@ -15,6 +15,7 @@ import {
 import { getDbInstance } from '../../../config/firebase'
 import { listAll } from '../firestoreService'
 import { fechaOperativaISO, horaOperativa, redondearMetros, formatMetros } from './arqueo'
+import { notificarTraspasoEnviado } from '../notificacionesService'
 
 export const COL_TRASPASOS = 'traspasos'
 export const COL_TEXTIL_STOCK = 'textil_stock'
@@ -853,6 +854,15 @@ export async function enviarTraspaso(envId, traspaso, actor) {
       ],
     })
   })
+
+  // NOTIFICACIÓN (clase nueva notificacionesService): avisa a todos los
+  // RESPONSABLES DE SUCURSAL y ADMINISTRADORES de la empresa.
+  // Fire-and-forget: nunca interrumpe el envío del traspaso.
+  try {
+    notificarTraspasoEnviado(envId, { companyId: traspaso.companyId, traspaso, actor })
+  } catch {
+    /* la notificación es opcional */
+  }
 }
 
 export async function recibirTraspaso(
