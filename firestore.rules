@@ -1,0 +1,114 @@
+rules_version = '2';
+
+// ============================================================================
+// REGLAS DE SEGURIDAD - Sistema Modular (React + Vite + Firebase)
+// ============================================================================
+// Estructura de datos por entorno:
+//
+//   environments/{envId}                      -> documento del entorno (help | prod | ...)
+//   environments/{envId}/users/{uid}          -> perfiles de usuario del entorno
+//   environments/{envId}/usernames/{username} -> mapeo username -> { uid, email }
+//   environments/{envId}/roles/{roleId}       -> roles
+//   environments/{envId}/menus/{menuId}       -> menús principales
+//   environments/{envId}/submenus/{subId}     -> submenús
+//   environments/{envId}/features/{featId}    -> funcionalidades de cada submenú
+//   environments/{envId}/permissions/{roleId} -> permisos: roleId -> lista de featureIds
+//   environments/{envId}/settings/{docId}     -> configuración del sistema
+//
+// Reglas de negocio aplicadas:
+//   1. Un usuario solo puede leer/escribir datos del entorno al que pertenece
+//      y en el que está HABILITADO (separación HELP / PROD / futuros entornos).
+//   2. Las colecciones administrativas (roles, menús, submenús, features,
+//      permissions, settings, users) solo pueden modificarse por un
+//      Superadministrador del entorno.
+//   3. El auto-registro crea su propio perfil con el rol CONSULT forzado:
+//      ningún usuario puede auto-asignarse permisos de administración.
+//   4. El mapeo de nombres de usuario es legible sin sesión (get) para permitir
+//      el inicio de sesión con "usuario o correo" antes de autenticarse.
+// ============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ------------------------------------------------------------------ helpers
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userPath(envId) {
+      return /databases/$(database)/documents/environments/$(envId)/users/$(request.auth.uid);
+    }
+
+    // El usuario autenticado existe, NO está eliminado y está HABILITADO en el entorno
+    function isActiveEnvUser(envId) {
+      return signedIn()
+        && exists(userPath(envId))
+        && get(userPath(envId)).data.enabled == true
+        && get(userPath(envId)).data.deleted == false;
+    }
+
+    // Superadministrador del entorno (roleCode desnormalizado en el perfil)
+    function isSuperAdmin(envId) {
+      return isActiveEnvUser(envId)
+        && get(userPath(envId)).data.roleCode == 'SUPERADMIN';
+    }
+
+    // ------------------------------------------------------------ entorno base
+    match /environments/{envId} {
+      // Metadato del entorno (nombre, fecha de creación): lectura pública,
+      // escritura solo desde procesos administrativos (Admin SDK / consola).
+      allow read: if true;
+      allow write: if false;
+
+      // -------------------------------------------------------- users
+      match /users/{userId} {
+        // Un usuario autenticado siempre puede leer SU PROPIO perfil:
+        // permite que el sistema determine si pertenece al entorno y si
+        // está habilitado, incluso antes de validar el acceso.
+        allow get: if signedIn() && request.auth.uid == userId;
+
+        // Listar los usuarios del entorno: solo usuarios activos del entorno.
+        allow list: if isActiveEnvUser(envId);
+
+        // Auto-registro: el usuario solo puede crear SU propio perfil,
+        // forzosamente con rol CONSULT, habilitado y no eliminado.
+        allow create: if signedIn()
+          && request.auth.uid == userId
+          && request.resource.data.roleCode == 'CONSULT'
+          && request.resource.data.enabled == true
+          && request.resource.data.deleted == false;
+
+        // Modificación / eliminación lógica: solo Superadministrador.
+        allow update, delete: if isSuperAdmin(envId);
+      }
+
+      // -------------------------------------------------------- usernames
+      match /usernames/{username} {
+        // Lectura sin sesión (solo get, no list): necesaria para resolver
+        // "nombre de usuario -> correo" en la pantalla de acceso.
+        // No expone datos sensibles más allá del correo asociado.
+        allow get: if true;
+        allow list: if isActiveEnvUser(envId);
+
+        // El usuario registra su propio mapping al registrarse.
+        allow create: if signedIn()
+          && request.resource.data.uid == request.auth.uid;
+
+        allow update, delete: if isSuperAdmin(envId);
+      }
+
+      // -------------------------------------------------------- settings
+      match /settings/{docId} {
+        allow read: if isActiveEnvUser(envId);
+        allow write: if isSuperAdmin(envId);
+      }
+
+      // ------------------------------- colecciones administrativas (general)
+      // roles, menus, submenus, features, permissions
+      match /{collection}/{docId} {
+        allow read: if isActiveEnvUser(envId);
+        allow write: if isSuperAdmin(envId);
+      }
+    }
+  }
+}

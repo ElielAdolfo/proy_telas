@@ -1,0 +1,688 @@
+/* ============================================================================
+   PANTALLA DE INICIO (LANDING) - Sistema Modular
+   Pantalla pública con las 3 acciones: Descargar ZIP, Ver aplicación y Tutorial.
+   Tema oscuro consistente con la pantalla de acceso (auth-bg).
+   ========================================================================== */
+
+.landing {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(900px 420px at 85% -10%, rgba(16, 185, 129, 0.14), transparent 60%),
+    radial-gradient(700px 380px at -10% 25%, rgba(5, 150, 105, 0.1), transparent 55%),
+    var(--auth-bg);
+  color: #e2e8f0;
+}
+
+/* ------------------------------------------------------------- barra superior */
+.landing-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 24px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+  background: rgba(11, 18, 32, 0.72);
+  backdrop-filter: blur(10px);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+.landing-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.landing-brand-logo {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: linear-gradient(140deg, #10b981, #059669);
+  box-shadow: 0 8px 20px rgba(5, 150, 105, 0.35);
+  flex-shrink: 0;
+}
+
+.landing-brand-name {
+  font-weight: 700;
+  font-size: 15px;
+  color: #f8fafc;
+  white-space: nowrap;
+}
+
+.landing-brand-chip {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #a7f3d0;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  padding: 3px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------------- hero */
+.landing-main {
+  flex: 1;
+  width: 100%;
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: 56px 24px 48px;
+}
+
+.landing-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.landing-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #a7f3d0;
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.28);
+  padding: 6px 14px;
+  border-radius: 999px;
+  margin-bottom: 22px;
+}
+
+.landing-title {
+  margin: 0;
+  font-size: clamp(30px, 5.2vw, 46px);
+  line-height: 1.12;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #f8fafc;
+}
+
+.landing-title em {
+  font-style: normal;
+  background: linear-gradient(120deg, #34d399, #10b981);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.landing-subtitle {
+  margin: 16px 0 0;
+  max-width: 640px;
+  font-size: clamp(14px, 2vw, 16px);
+  line-height: 1.65;
+  color: rgba(203, 213, 225, 0.78);
+}
+
+/* ------------------------------------------------- las 3 acciones principales */
+.landing-actions {
+  margin-top: 34px;
+  width: 100%;
+  max-width: 780px;
+  display: grid;
+  gap: 14px;
+  text-align: left;
+}
+
+.landing-action {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  padding: 16px 18px;
+  border-radius: var(--radius-lg);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(148, 163, 184, 0.07);
+  color: inherit;
+  cursor: pointer;
+  text-decoration: none;
+  text-align: left;
+  font-family: inherit;
+  transition: border-color 0.18s ease, background 0.18s ease, transform 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.landing-action:hover,
+.landing-action:focus-visible {
+  border-color: rgba(16, 185, 129, 0.55);
+  background: rgba(16, 185, 129, 0.09);
+  transform: translateY(-2px);
+  box-shadow: 0 14px 34px rgba(2, 8, 23, 0.4);
+  outline: none;
+}
+
+.landing-action.busy {
+  pointer-events: none;
+  opacity: 0.85;
+}
+
+.landing-action-primary {
+  border-color: rgba(16, 185, 129, 0.42);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(5, 150, 105, 0.07));
+}
+
+.landing-action-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: #f8fafc;
+  background: rgba(148, 163, 184, 0.16);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.landing-action-icon.icon-emerald {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.32);
+}
+
+.landing-action-icon.icon-amber {
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.13);
+  border-color: rgba(245, 158, 11, 0.3);
+}
+
+.landing-action-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.landing-action-text strong {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.landing-action-text small {
+  font-size: 13px;
+  line-height: 1.5;
+  color: rgba(203, 213, 225, 0.66);
+}
+
+.landing-action-arrow {
+  margin-left: auto;
+  flex-shrink: 0;
+  opacity: 0.45;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  color: #e2e8f0;
+}
+
+.landing-action:hover .landing-action-arrow {
+  opacity: 1;
+  transform: translateX(3px);
+  color: #34d399;
+}
+
+/* Contenido del ZIP */
+.landing-zip-hint {
+  margin-top: 18px;
+  max-width: 780px;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.zip-hint-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(148, 163, 184, 0.85);
+}
+
+.zip-hint-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.zip-hint-chips code {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: #a7f3d0;
+  background: rgba(16, 185, 129, 0.08);
+  border: 1px solid rgba(16, 185, 129, 0.22);
+  padding: 3px 9px;
+  border-radius: 7px;
+}
+
+/* ------------------------------------------------------------------- secciones */
+.landing-section {
+  margin-top: 72px;
+  text-align: center;
+}
+
+.landing-section-title {
+  margin: 0;
+  font-size: clamp(20px, 3vw, 26px);
+  font-weight: 800;
+  color: #f8fafc;
+  letter-spacing: -0.01em;
+}
+
+.landing-section-sub {
+  margin: 8px auto 0;
+  max-width: 560px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: rgba(203, 213, 225, 0.66);
+}
+
+.landing-grid {
+  margin-top: 26px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 14px;
+  text-align: left;
+}
+
+.landing-card {
+  padding: 18px;
+  border-radius: var(--radius-lg);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  background: rgba(148, 163, 184, 0.06);
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+
+.landing-card:hover {
+  border-color: rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.07);
+}
+
+.landing-card-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.26);
+  margin-bottom: 12px;
+}
+
+.landing-card h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 700;
+  color: #f1f5f9;
+}
+
+.landing-card p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: rgba(203, 213, 225, 0.64);
+}
+
+/* --------------------------------------------------------------------- CTA final */
+.landing-cta {
+  margin-top: 72px;
+  padding: 28px;
+  border-radius: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  background: linear-gradient(130deg, rgba(16, 185, 129, 0.18), rgba(5, 150, 105, 0.06));
+  border: 1px solid rgba(16, 185, 129, 0.32);
+}
+
+.landing-cta h2 {
+  margin: 0 0 6px;
+  font-size: 20px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.landing-cta p {
+  margin: 0;
+  font-size: 14px;
+  color: rgba(203, 213, 225, 0.75);
+}
+
+.landing-cta code {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+
+/* ------------------------------------------------------------------------ footer */
+.landing-footer {
+  margin-top: auto;
+  padding: 18px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: rgba(148, 163, 184, 0.75);
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
+  background: rgba(11, 18, 32, 0.6);
+}
+
+.landing-footer-sep {
+  opacity: 0.5;
+}
+
+/* --------------------------------------------------------------- tutorial (modal) */
+.tutorial {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.tutorial-progress {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tutorial-dots {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.tutorial-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  border: none;
+  padding: 0;
+  background: var(--border-strong);
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.tutorial-dot:hover {
+  transform: scale(1.2);
+}
+
+.tutorial-dot.active {
+  background: var(--primary);
+  transform: scale(1.3);
+}
+
+.tutorial-dot.done {
+  background: var(--primary-border);
+}
+
+.tutorial-count {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+.tutorial-step {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: tutorial-in 0.28s ease;
+}
+
+@keyframes tutorial-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tutorial-icon {
+  width: 50px;
+  height: 50px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.tutorial-title {
+  margin: 2px 0 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.tutorial-intro {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.tutorial-credential {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.tutorial-credential .cred-row {
+  flex: 1;
+  min-width: 150px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.tutorial-credential .cred-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.tutorial-credential code {
+  font-family: var(--mono);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--primary-hover);
+}
+
+.tutorial-flow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.tutorial-flow-item-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tutorial-flow .flow-arrow {
+  color: var(--text-faint);
+  flex-shrink: 0;
+}
+
+.tutorial-flow-item {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--primary-hover);
+  background: var(--primary-soft);
+  border: 1px solid var(--primary-border);
+  padding: 5px 13px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.tutorial-bullets {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.tutorial-bullets li {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text);
+}
+
+.tutorial-bullets li svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--primary);
+}
+
+.tutorial-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.tutorial-nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* ------------------------------------------------------------------- responsive */
+@media (max-width: 640px) {
+  .landing-topbar {
+    padding: 12px 16px;
+  }
+
+  .landing-brand-chip {
+    display: none;
+  }
+
+  .landing-main {
+    padding: 36px 16px 32px;
+  }
+
+  .landing-badge {
+    margin-bottom: 16px;
+  }
+
+  .landing-actions {
+    margin-top: 26px;
+  }
+
+  .landing-action {
+    padding: 14px;
+    gap: 12px;
+  }
+
+  .landing-action-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 11px;
+  }
+
+  .landing-action-text small {
+    font-size: 12.5px;
+  }
+
+  .landing-zip-hint {
+    align-items: center;
+    text-align: center;
+  }
+
+  .zip-hint-chips {
+    justify-content: center;
+  }
+
+  .landing-section {
+    margin-top: 52px;
+  }
+
+  .landing-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .landing-cta {
+    margin-top: 52px;
+    padding: 22px;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .tutorial-nav {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .tutorial-nav > .btn {
+    align-self: center;
+  }
+
+  .tutorial-nav-actions {
+    justify-content: stretch;
+  }
+
+  .tutorial-nav-actions .btn {
+    flex: 1;
+    justify-content: center;
+  }
+}
+/* ==========================================================================
+   SAFE AREA PARA LA PANTALLA INICIAL HELP
+   ========================================================================== */
+
+.landing {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.landing-topbar {
+  top: 0;
+}

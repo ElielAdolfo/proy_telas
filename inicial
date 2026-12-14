@@ -1,0 +1,23 @@
+PS D:\proyectos-react\mi-sistema-web> $env:GOOGLE_APPLICATION_CREDENTIALS="$PWD\serviceAccountKey.json"
+PS D:\proyectos-react\mi-sistema-web> 
+PS D:\proyectos-react\mi-sistema-web> $env:GOOGLE_CLOUD_PROJECT="invtelas"
+PS D:\proyectos-react\mi-sistema-web> Test-Path $env:GOOGLE_APPLICATION_CREDENTIALS
+True
+PS D:\proyectos-react\mi-sistema-web> $env:GOOGLE_CLOUD_PROJECT
+invtelas
+PS D:\proyectos-react\mi-sistema-web> node scripts/seed.mjs --env help --demo --project invtelas
+
+=== Sistema Modular v1.1.0 · Instalación del entorno HELP ===
+Modo: proyecto REAL (Admin SDK)
+(node:2440) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+[OK] Organización demo: 2 empresas · 3 sucursales · 3 almacenes
+[OK] Membresías demo: 6 · Asignaciones por ubicación: 4
+
+[OK] Instalación completada. Creados: 32 · Omitidos (ya existían): 78 · Permisos fusionados: 6
+     Usuarios demo (contraseña 123456): admin, gerente, sucursal, almacen, vendedor, consulta
+     gerente = Administrador de Shing One · sucursal = Resp. Sucursal Central (asignación)
+     almacen = Resp. Almacén Central (asignación) · vendedor = Vendedor en 2 sucursales
+     consulta = miembro de 2 empresas (multiempresa) · admin = Superadministrador global
+
+PS D:\proyectos-react\mi-sistema-web> 

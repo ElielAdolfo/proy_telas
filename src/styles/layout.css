@@ -1,0 +1,870 @@
+/* ============================================================================
+   LAYOUT: pantallas de acceso, shell de la app (sidebar + header), responsive
+   ========================================================================== */
+
+/* --------------------------------------------------------- pantallas auth */
+
+.auth-screen {
+  position: relative;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background:
+    radial-gradient(900px 500px at 85% -10%, rgba(16, 185, 129, 0.16), transparent 60%),
+    radial-gradient(700px 420px at -10% 110%, rgba(13, 148, 136, 0.12), transparent 60%),
+    radial-gradient(500px 300px at 20% 0%, rgba(245, 158, 11, 0.07), transparent 55%),
+    var(--auth-bg);
+  overflow: hidden;
+}
+
+/* Selector de entorno: superior izquierda (requerimiento 3.1) */
+.auth-env {
+  position: absolute;
+  top: 18px;
+  left: 18px;
+  z-index: 20;
+}
+
+.auth-card {
+  position: relative;
+  width: 100%;
+  max-width: 428px;
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xl);
+  padding: 34px 32px 26px;
+  z-index: 10;
+  animation: card-in 0.35s ease;
+}
+
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.auth-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+  margin-bottom: 24px;
+}
+
+.auth-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 54px;
+  height: 54px;
+  border-radius: 15px;
+  background: linear-gradient(140deg, #10b981, #047857);
+  color: #fff;
+  box-shadow: 0 10px 24px rgba(5, 150, 105, 0.35);
+}
+
+.auth-title {
+  font-size: 21px;
+  letter-spacing: -0.01em;
+}
+
+.auth-subtitle {
+  font-size: 13.5px;
+  color: var(--text-muted);
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+.auth-links {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+  font-size: 13.5px;
+  color: var(--text-muted);
+}
+
+.auth-links a {
+  font-weight: 600;
+}
+
+.auth-footer {
+  position: absolute;
+  bottom: 14px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 12px;
+  color: rgba(148, 163, 184, 0.75);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  z-index: 5;
+}
+
+.auth-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  color: var(--text-muted);
+  font-weight: 600;
+  margin-bottom: 14px;
+}
+
+.auth-back:hover {
+  color: var(--text);
+  text-decoration: none;
+}
+
+/* --------------------------------------------------------------- app shell */
+
+.app-shell {
+  display: flex;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--bg);
+}
+
+/* Sidebar */
+.app-sidebar {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--sidebar-w);
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(180deg, var(--sidebar-bg), var(--sidebar-bg-2));
+  border-right: 1px solid var(--sidebar-border);
+  z-index: 60;
+  transition: transform 0.25s ease;
+}
+
+.sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 18px 18px 14px;
+}
+
+.sidebar-brand .brand-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: linear-gradient(140deg, #10b981, #047857);
+  color: #fff;
+  flex: none;
+  box-shadow: 0 6px 16px rgba(5, 150, 105, 0.35);
+}
+
+.sidebar-brand .brand-name {
+  color: var(--sidebar-text-active);
+  font-weight: 700;
+  font-size: 15.5px;
+  line-height: 1.2;
+}
+
+.sidebar-brand .brand-sub {
+  display: block;
+  font-size: 11.5px;
+  color: var(--sidebar-text);
+  font-weight: 500;
+}
+
+.sidebar-close {
+  margin-left: auto;
+  color: var(--sidebar-text);
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.sidebar-close:hover {
+  background: rgba(148, 163, 184, 0.12);
+}
+
+.sidebar-nav {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 6px 12px 18px;
+}
+
+.sidebar-nav::-webkit-scrollbar {
+  width: 6px;
+}
+
+.sidebar-nav::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.25);
+  border: none;
+}
+
+.nav-group {
+  margin-top: 16px;
+}
+
+.nav-group-title {
+  padding: 0 10px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(148, 163, 184, 0.6);
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 9px 10px;
+  margin-bottom: 2px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--sidebar-text);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.nav-item:hover {
+  background: rgba(148, 163, 184, 0.1);
+  color: var(--sidebar-text-active);
+  text-decoration: none;
+}
+
+.nav-item.active {
+  background: var(--sidebar-active);
+  color: var(--sidebar-text-active);
+  font-weight: 600;
+  box-shadow: inset 2.5px 0 0 0 #10b981;
+}
+
+.sidebar-foot {
+  padding: 14px;
+  border-top: 1px solid var(--sidebar-border);
+}
+
+.sidebar-user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 10px;
+  background: rgba(148, 163, 184, 0.07);
+}
+
+.sidebar-user .avatar {
+  flex: none;
+}
+
+.sidebar-user .name {
+  color: var(--sidebar-text-active);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 150px;
+}
+
+.sidebar-user .role {
+  display: block;
+  font-size: 11.5px;
+  color: var(--sidebar-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 150px;
+}
+
+.sidebar-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(2, 8, 23, 0.55);
+  z-index: 55;
+  animation: fade-in 0.2s ease;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Contenido */
+.app-main {
+  flex: 1;
+  min-width: 0;
+  margin-left: var(--sidebar-w);
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.app-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: var(--header-h);
+  padding: 0 22px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(8px);
+}
+
+/* Envoltorio del header + barra de contexto de trabajo (req. 8.1) */
+.app-header-wrap {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border);
+}
+
+.app-header-wrap .app-header {
+  position: static;
+  z-index: auto;
+  border-bottom: none;
+  background: none;
+  backdrop-filter: none;
+}
+
+/* ------------------------------------------------ barra de contexto */
+
+.workspace-bar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 22px 10px;
+  border-top: 1px dashed var(--border);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.workspace-bar-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.workspace-bar-selects {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+}
+
+.ctx-select {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 180px;
+  max-width: 300px;
+  flex: 1;
+}
+
+.ctx-select.disabled {
+  opacity: 0.55;
+}
+
+.ctx-select-label {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.ctx-select-control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.ctx-select-control select {
+  width: 100%;
+  appearance: none;
+  height: 34px;
+  padding: 0 30px 0 11px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+
+.ctx-select-control select:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.ctx-select-control .icon {
+  position: absolute;
+  right: 9px;
+  pointer-events: none;
+  color: var(--muted);
+}
+
+.ctx-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  min-width: 0;
+}
+
+.ctx-notice .ctx-notice-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  flex: none;
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.ctx-notice.tone-global .ctx-notice-icon {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.ctx-notice.tone-muted .ctx-notice-icon {
+  background: var(--bg-subtle, #f1f5f9);
+  color: var(--muted);
+}
+
+.ctx-notice-title {
+  display: block;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.ctx-notice-text {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.app-header .header-title {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.header-burger {
+  display: none;
+}
+
+.app-content {
+  flex: 1;
+  width: 100%;
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: 26px 22px 40px;
+}
+
+/* Badge de entorno */
+.env-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--text);
+  cursor: default;
+}
+
+.env-badge .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+}
+
+/* Avatar con iniciales */
+.avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: linear-gradient(140deg, #10b981, #0f766e);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  flex: none;
+}
+
+.avatar.sm {
+  width: 30px;
+  height: 30px;
+  font-size: 11.5px;
+}
+
+/* ------------------------------------------------------------ responsive */
+
+@media (max-width: 1023px) {
+  .app-sidebar {
+    transform: translateX(-100%);
+    box-shadow: none;
+  }
+
+  .app-sidebar.open {
+    transform: translateX(0);
+    box-shadow: var(--shadow-xl);
+  }
+
+  .app-main {
+    margin-left: 0;
+  }
+
+  .header-burger {
+    display: inline-flex;
+  }
+
+  .app-content {
+    padding: 18px 14px 32px;
+  }
+
+  .app-header {
+    padding: 0 14px;
+  }
+
+  .workspace-bar {
+    padding: 8px 14px 10px;
+  }
+
+  .ctx-select {
+    min-width: 150px;
+  }
+}
+
+@media (max-width: 640px) {
+  .auth-screen {
+    padding: 16px;
+    align-items: flex-start;
+    padding-top: 84px;
+  }
+
+  .auth-card {
+    padding: 26px 20px 20px;
+  }
+
+  .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .form-grid .span-2 {
+    grid-column: span 1;
+  }
+}
+
+/* ============================================================================
+   CABECERA GLOBAL DE CONTEXTO (v1.2.0) — Empresa → Sucursal → Rol
+   Estados responsivos A/B/C por ESPACIO disponible del propio contenedor
+   (ResizeObserver en Header.jsx): data-state="a|b|c" + data-role="on|off"
+   (el rol es visible en C solo si quedan >= 380px).
+   ========================================================================== */
+
+.app-header {
+  border-bottom: 1px solid var(--border);
+}
+
+/* El título ya no estira: el hueco queda entre el badge de entorno y el
+   contexto de trabajo; con falta de espacio se trunca con ellipsis */
+.app-header .header-title {
+  flex: 0 1 auto;
+}
+
+/* Bloque de contexto (empresa · sucursal · rol) a la derecha */
+.app-header-ctx {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+  flex: none;
+  min-width: 0;
+}
+
+/* Badge informativo del superadministrador */
+.app-header-global {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  margin-left: auto;
+  flex: none;
+  border-radius: 999px;
+  border: 1px solid var(--primary-border);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: help;
+}
+
+/* --- Empresa: etiqueta informativa editable (estado A) --- */
+
+.app-header-company {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 270px;
+  min-width: 0;
+}
+
+.app-header-co-label {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.app-header-co-name {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.app-header-co-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  flex: none;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.app-header-co-edit:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.app-header-co-edit:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+/* Select nativo del modo edición de empresa (cabecera) */
+select.app-header-co-select {
+  width: 230px;
+}
+
+/* --- Selectores SUCURSAL / ROL: mini-etiqueta + select + chevron --- */
+
+.ctx-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: none;
+}
+
+.ctx-picker-label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  line-height: 1;
+}
+
+.ctx-picker-control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.ctx-picker-control select {
+  width: 100%;
+  appearance: none;
+  height: 34px;
+  padding: 0 26px 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+
+.ctx-picker-control select:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.ctx-picker-control .ctx-picker-chevron {
+  position: absolute;
+  right: 8px;
+  display: inline-flex;
+  pointer-events: none;
+  color: var(--text-muted);
+}
+
+/* Ancho compacto de cada selector */
+.ctx-slot-branch .ctx-picker-select {
+  width: 175px;
+}
+
+.ctx-slot-role .ctx-picker-select {
+  width: 145px;
+}
+
+/* Mini-aviso inline: empresa activa sin sucursales asignadas */
+.ctx-notice-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+  cursor: help;
+}
+
+/* --- Estados A/B/C (visibilidad por data-state + data-role) --- */
+
+/* B y C: la empresa pasa al menú del usuario (se edita ahí) */
+.app-header[data-state='b'] .app-header-company,
+.app-header[data-state='c'] .app-header-company {
+  display: none;
+}
+
+/* C: la sucursal (y su aviso) pasan al menú del usuario */
+.app-header[data-state='c'] .ctx-slot-branch {
+  display: none;
+}
+
+/* C: el rol solo si queda espacio (>= ~380px); si no, al menú */
+.app-header[data-state='c'] .ctx-slot-role {
+  display: none;
+}
+
+.app-header[data-state='c'][data-role='on'] .ctx-slot-role {
+  display: flex;
+}
+
+/* C: se oculta el badge de entorno para no saturar el ancho */
+.app-header[data-state='c'] .env-badge {
+  display: none;
+}
+/* ==========================================================================
+   SAFE AREA: EVITAR QUE LA APLICACIÓN QUEDE DEBAJO DE LA BARRA DEL CELULAR
+   ========================================================================== */
+
+/* Login, registro y recuperación de contraseña */
+.auth-screen {
+  padding-top: max(24px, env(safe-area-inset-top, 0px));
+  padding-right: max(24px, env(safe-area-inset-right, 0px));
+  padding-bottom: max(24px, env(safe-area-inset-bottom, 0px));
+  padding-left: max(24px, env(safe-area-inset-left, 0px));
+}
+
+/* La aplicación autenticada */
+.app-shell {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+/* La barra lateral fija también respeta el espacio superior */
+.app-sidebar {
+  top: env(safe-area-inset-top, 0px);
+  bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@media (max-width: 640px) {
+  .auth-screen {
+    padding-top: max(84px, calc(env(safe-area-inset-top, 0px) + 24px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-bottom: max(16px, env(safe-area-inset-bottom, 0px));
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+  }
+}

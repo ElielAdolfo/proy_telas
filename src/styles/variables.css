@@ -1,0 +1,66 @@
+/* ============================================================================
+   VARIABLES DE DISEÑO - Sistema Modular
+   Paleta: base neutra (slate) + acento esmeralda. Sin azul/índigo.
+   ========================================================================== */
+
+:root {
+  /* Superficies */
+  --bg: #f4f6f8;
+  --surface: #ffffff;
+  --surface-2: #f8fafc;
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+
+  /* Texto */
+  --text: #0f172a;
+  --text-muted: #64748b;
+  --text-faint: #94a3b8;
+  --text-invert: #f8fafc;
+
+  /* Marca */
+  --primary: #059669;
+  --primary-hover: #047857;
+  --primary-soft: #ecfdf5;
+  --primary-border: #a7f3d0;
+  --on-primary: #ffffff;
+
+  /* Semánticos */
+  --danger: #dc2626;
+  --danger-hover: #b91c1c;
+  --danger-soft: #fef2f2;
+  --warning: #d97706;
+  --warning-soft: #fffbeb;
+  --info: #0e7490;
+  --info-soft: #ecfeff;
+  --success: #16a34a;
+  --success-soft: #f0fdf4;
+
+  /* Sidebar oscura */
+  --sidebar-bg: #0e1726;
+  --sidebar-bg-2: #0b1220;
+  --sidebar-text: #94a3b8;
+  --sidebar-text-active: #ffffff;
+  --sidebar-border: rgba(148, 163, 184, 0.14);
+  --sidebar-active: rgba(16, 185, 129, 0.14);
+
+  /* Login */
+  --auth-bg: #0b1220;
+
+  /* Formas y sombras */
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 16px;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 12px 32px rgba(15, 23, 42, 0.16);
+  --shadow-xl: 0 24px 64px rgba(2, 8, 23, 0.35);
+
+  /* Tamaños */
+  --header-h: 64px;
+  --sidebar-w: 264px;
+  --content-max: 1200px;
+
+  --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue',
+    Arial, 'Noto Sans', sans-serif;
+  --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+}

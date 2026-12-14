@@ -1,0 +1,12 @@
+{
+  "expo": {
+    "extra": {
+      "eas": {
+        "projectId": "af7417fe-3c06-4a5d-a7aa-b0d817321bfc"
+      }
+    },
+    "android": {
+      "package": "com.eamantilla1.sistemamodularfirebase"
+    }
+  }
+}
