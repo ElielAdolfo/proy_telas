@@ -1,12 +1,18 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from './Icon'
+import {
+  registrarModalAbierto,
+  desregistrarModalAbierto,
+  esModalSuperior,
+} from '../services/botonAtrasService'
 
 /**
  * Modal genérico reutilizable.
  *
  * - NO cierra al hacer clic en el fondo gris.
- * - Cierra con Escape.
+ * - Cierra con Escape (solo el modal SUPERIOR cuando hay varios apilados;
+ *   también es el que cierra el botón ATRÁS del celular, ver botonAtrasService).
  * - Cierra mediante el botón X.
  * - Bloquea el scroll del body mientras está abierto.
  * - Se renderiza en un portal.
@@ -19,12 +25,18 @@ export function Modal({
   footer = null,
   children,
 }) {
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+
   useEffect(() => {
     if (!open) return undefined
 
+    // Registra el modal en la pila global (botón atrás de Android + Escape)
+    const idModal = registrarModalAbierto(() => onCloseRef.current?.())
+
     const onKey = (e) => {
-      if (e.key === 'Escape') {
-        onClose?.()
+      if (e.key === 'Escape' && esModalSuperior(idModal)) {
+        onCloseRef.current?.()
       }
     }
 
@@ -34,10 +46,11 @@ export function Modal({
     document.body.style.overflow = 'hidden'
 
     return () => {
+      desregistrarModalAbierto(idModal)
       document.removeEventListener('keydown', onKey)
       document.body.style.overflow = prev
     }
-  }, [open, onClose])
+  }, [open])
 
   if (!open) return null
 

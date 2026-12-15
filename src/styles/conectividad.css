@@ -9,11 +9,11 @@
 
 /* ------------------------------------------------------------------ fondos */
 body.sin-conexion {
-  --bg: #ffb4c7; /* rojo fuerte: SIN internet */
+  --bg: #7f1d1d; /* rojo fuerte: SIN internet */
 }
 
 body.conexion-lenta {
-  --bg: #b4f0ff; /* rojo intenso: internet MUY lento */
+  --bg: #991b1b; /* rojo intenso: internet MUY lento */
 }
 
 /* Asegura que el área principal también herede el fondo rojo */
@@ -265,6 +265,45 @@ body.conexion-lenta .app-content {
 
 .campana-item.sin-leer:hover {
   background: rgba(5, 150, 105, 0.12);
+}
+
+/* Cuerpo clicable de la notificación (abre la solicitud de traspaso) */
+.campana-item-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+
+/* Botón ✓ para marcar como leída sin abrir (la notificación desaparece) */
+.campana-leer-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin-top: 1px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+
+.campana-leer-btn:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: rgba(5, 150, 105, 0.08);
 }
 
 .campana-item-icon {

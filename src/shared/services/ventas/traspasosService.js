@@ -16,6 +16,7 @@ import { getDbInstance } from '../../../config/firebase'
 import { listAll } from '../firestoreService'
 import { fechaOperativaISO, horaOperativa, redondearMetros, formatMetros } from './arqueo'
 import { notificarTraspasoEnviado } from '../notificacionesService'
+import { registrarAccionOffline, ejecutarOEncolar } from '../sistemaOfflineService'
 
 export const COL_TRASPASOS = 'traspasos'
 export const COL_TEXTIL_STOCK = 'textil_stock'
@@ -528,7 +529,7 @@ export async function listarTraspasos(envId, companyId, estado = null) {
     })
 }
 
-export async function crearTraspaso(envId, p) {
+async function crearTraspasoEjecutar(envId, p) {
   const permitirAbiertos = Boolean(p.permitirRollosAbiertos)
   const itemsNormalizados = validarBaseTraspaso(
     p.items,
@@ -593,7 +594,7 @@ export async function crearTraspaso(envId, p) {
   return nuevaRef.id
 }
 
-export async function actualizarTraspaso(envId, traspasoId, p) {
+async function actualizarTraspasoEjecutar(envId, traspasoId, p) {
   if (!traspasoId) throw new Error('Falta el identificador del traspaso.')
   const permitirAbiertos = Boolean(p.permitirRollosAbiertos)
   const itemsNormalizados = validarBaseTraspaso(
@@ -653,7 +654,7 @@ export async function actualizarTraspaso(envId, traspasoId, p) {
   })
 }
 
-export async function eliminarTraspaso(envId, traspasoId, actor = null) {
+async function eliminarTraspasoEjecutar(envId, traspasoId, actor = null) {
   if (!traspasoId) throw new Error('Falta el identificador del traspaso.')
   const db = getDbInstance(envId)
   await runTransaction(db, async (tx) => {
@@ -687,7 +688,7 @@ export async function eliminarTraspaso(envId, traspasoId, actor = null) {
   })
 }
 
-export async function enviarTraspaso(envId, traspaso, actor) {
+async function enviarTraspasoEjecutar(envId, traspaso, actor) {
   if (traspaso.estado !== ESTADO_TRASPASO.PENDIENTE_ENVIO) {
     throw new Error('Solo se pueden enviar traspasos en estado PENDIENTE_ENVIO.')
   }
@@ -865,7 +866,7 @@ export async function enviarTraspaso(envId, traspaso, actor) {
   }
 }
 
-export async function recibirTraspaso(
+async function recibirTraspasoEjecutar(
   envId,
   traspaso,
   { cantidadesCerradas = {}, validacionesAbiertos = {}, gastoTransporte = 0, observacionRecepcion = '' } = {},
@@ -1254,7 +1255,7 @@ export async function recibirTraspaso(
   })
 }
 
-export async function crearAjusteTraspaso(
+async function crearAjusteTraspasoEjecutar(
   envId,
   traspaso,
   {
@@ -1438,7 +1439,7 @@ export async function crearAjusteTraspaso(
   return correlativo
 }
 
-export async function devolverTraspasoEnTransito(envId, traspaso, motivo, actor) {
+async function devolverTraspasoEnTransitoEjecutar(envId, traspaso, motivo, actor) {
   if (traspaso.estado !== ESTADO_TRASPASO.EN_TRANSITO) {
     throw new Error('Solo se pueden devolver traspasos que se encuentren EN_TRANSITO.')
   }
@@ -1546,3 +1547,97 @@ export async function devolverTraspasoEnTransito(envId, traspaso, motivo, actor)
 }
 
 export const rechazarTraspaso = devolverTraspasoEnTransito
+
+// ============================================================================
+// RESPALDO OFFLINE — CLASE NUEVA AQUÍ (conecta con sistemaOfflineService)
+// ============================================================================
+// Las 7 operaciones de traspasos usan TRANSACTIONS de Firestore, que no
+// funcionan sin internet. Las funciones públicas de abajo conservan EXACTA-
+// MENTE la misma firma de siempre; solo cambian: con conexión ejecutan el
+// código original (sin cambios), y sin conexión (o si falla por red) guardan
+// la operación en la cola local del equipo y avisan al usuario. Al reconectar
+// se envían automáticamente en orden (sincronizarOperacionesPendientes).
+// ============================================================================
+
+export async function crearTraspaso(envId, p) {
+  const res = await ejecutarOEncolar(envId, 'traspasos.crearTraspaso', [envId, p], {
+    etiqueta: 'El traspaso',
+  })
+  return res.resultado
+}
+
+export async function actualizarTraspaso(envId, traspasoId, p) {
+  const res = await ejecutarOEncolar(
+    envId,
+    'traspasos.actualizarTraspaso',
+    [envId, traspasoId, p],
+    { etiqueta: 'La edición del traspaso' }
+  )
+  return res.resultado
+}
+
+export async function eliminarTraspaso(envId, traspasoId, actor = null) {
+  const res = await ejecutarOEncolar(
+    envId,
+    'traspasos.eliminarTraspaso',
+    [envId, traspasoId, actor],
+    { etiqueta: 'La eliminación del traspaso' }
+  )
+  return res.resultado
+}
+
+export async function enviarTraspaso(envId, traspaso, actor) {
+  const res = await ejecutarOEncolar(envId, 'traspasos.enviarTraspaso', [envId, traspaso, actor], {
+    etiqueta: 'El envío del traspaso',
+  })
+  return res.resultado
+}
+
+export async function recibirTraspaso(
+  envId,
+  traspaso,
+  opciones,
+  actor
+) {
+  const res = await ejecutarOEncolar(
+    envId,
+    'traspasos.recibirTraspaso',
+    [envId, traspaso, opciones, actor],
+    { etiqueta: 'La recepción del traspaso' }
+  )
+  return res.resultado
+}
+
+export async function crearAjusteTraspaso(
+  envId,
+  traspaso,
+  opciones,
+  actor
+) {
+  const res = await ejecutarOEncolar(
+    envId,
+    'traspasos.crearAjusteTraspaso',
+    [envId, traspaso, opciones, actor],
+    { etiqueta: 'El ajuste del traspaso' }
+  )
+  return res.resultado
+}
+
+export async function devolverTraspasoEnTransito(envId, traspaso, motivo, actor) {
+  const res = await ejecutarOEncolar(
+    envId,
+    'traspasos.devolverTraspasoEnTransito',
+    [envId, traspaso, motivo, actor],
+    { etiqueta: 'La devolución del traspaso' }
+  )
+  return res.resultado
+}
+
+// Registro de las funciones re-ejecutables para la sincronización automática
+registrarAccionOffline('traspasos.crearTraspaso', crearTraspasoEjecutar)
+registrarAccionOffline('traspasos.actualizarTraspaso', actualizarTraspasoEjecutar)
+registrarAccionOffline('traspasos.eliminarTraspaso', eliminarTraspasoEjecutar)
+registrarAccionOffline('traspasos.enviarTraspaso', enviarTraspasoEjecutar)
+registrarAccionOffline('traspasos.recibirTraspaso', recibirTraspasoEjecutar)
+registrarAccionOffline('traspasos.crearAjusteTraspaso', crearAjusteTraspasoEjecutar)
+registrarAccionOffline('traspasos.devolverTraspasoEnTransito', devolverTraspasoEnTransitoEjecutar)

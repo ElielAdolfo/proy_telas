@@ -4,20 +4,31 @@
 // - Suscripción en TIEMPO REAL (onSnapshot) a environments/{env}/notificaciones
 //   filtrando por `destinatarios array-contains uid` (notificacionesService).
 // - Badge con el número de notificaciones NO leídas.
-// - Panel desplegable: lista, marcar una como leída (clic) y marcar todas.
+// - REQUERIMIENTO: "cuando presione esa notificación debe de ir a esa solicitud
+//   de traspaso y si lo marca como leído ya no debe de poder ver esa
+//   notificación, y esto es por usuario".
+//   · SOLO se muestran las notificaciones que este usuario NO ha leído:
+//     al marcar como leída desaparece de SU campana (lecturas por usuario en
+//     `leidoPor`, los demás destinatarios siguen viéndola).
+//   · Clic en la notificación → se marca leída + va a la solicitud de traspaso
+//     (navegación resuelta por notificacionesNavegacionService).
+//   · Botón ✓ → solo marca como leída sin navegar.
+//   · Botón "Marcar todas" → las limpia todas del usuario.
 // - Con el cache offline de Firestore sigue mostrando la última lista sin
 //   conexión (la campana no depende de la red para renderizarse).
 // ============================================================================
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Icon } from '../Icon'
 import { useAuth } from '../../contexts/AuthContext'
 import { useEnvironment } from '../../contexts/EnvironmentContext'
+import { useToast } from '../../contexts/ToastContext'
+import { resolverUrlNotificacion } from '../../services/notificacionesNavegacionService'
 import {
   suscribirseNotificaciones,
   marcarNotificacionLeida,
   marcarTodasNotificacionesLeidas,
-  contarNoLeidas,
   tiempoEnMs,
 } from '../../services/notificacionesService'
 
@@ -41,7 +52,9 @@ function formatoRelativo(ms) {
 
 export function CampanaNotificaciones() {
   const { envId } = useEnvironment()
-  const { user } = useAuth()
+  const { user, can, allSubmenus } = useAuth()
+  const navigate = useNavigate()
+  const toast = useToast()
 
   const [abierta, setAbierta] = useState(false)
   const [notificaciones, setNotificaciones] = useState([])
@@ -85,10 +98,29 @@ export function CampanaNotificaciones() {
     }
   }, [abierta])
 
-  const noLeidas = useMemo(() => contarNoLeidas(notificaciones, uid), [notificaciones, uid])
+  // SOLO se ven las notificaciones NO leídas POR ESTE USUARIO: al marcar
+  // como leída desaparece de su lista (los otros destinatarios la siguen viendo).
+  const visibles = useMemo(
+    () => notificaciones.filter((n) => !n.leidoPor?.[String(uid)]),
+    [notificaciones, uid]
+  )
+  const noLeidas = visibles.length
 
-  const marcarUna = (n) => {
-    if (!n.leidoPor?.[uid]) marcarNotificacionLeida(envId, n.id, uid)
+  /** Clic en la notificación: marca leída (por usuario) y abre la solicitud */
+  const abrirNotificacion = (n) => {
+    const destino = resolverUrlNotificacion(allSubmenus, n)
+    if (destino && typeof can === 'function' && !can(destino.moduloKey, 'view')) {
+      toast.warning('Su usuario no tiene permiso para ver esa solicitud.')
+      return
+    }
+    marcarNotificacionLeida(envId, n.id, uid)
+    setAbierta(false)
+    if (destino) navigate(destino.path)
+  }
+
+  /** Solo marcar como leída (desaparece) sin navegar */
+  const soloMarcarLeida = (n) => {
+    marcarNotificacionLeida(envId, n.id, uid)
   }
 
   const marcarTodo = () => {
@@ -131,38 +163,49 @@ export function CampanaNotificaciones() {
           </div>
 
           <div className="campana-lista">
-            {notificaciones.length === 0 ? (
+            {visibles.length === 0 ? (
               <div className="campana-vacia">
                 <Icon name="inbox" size={22} />
                 <span>No tienes notificaciones</span>
               </div>
             ) : (
-              notificaciones.map((n) => {
-                const leida = Boolean(n.leidoPor?.[uid])
+              visibles.map((n) => {
                 const icono = ICONO_POR_TIPO[n.tipo] || 'info'
                 const fecha = formatoRelativo(tiempoEnMs(n.createdAt))
                 return (
-                  <button
+                  <div
                     key={n.id}
-                    type="button"
                     role="menuitem"
-                    className={`campana-item ${leida ? '' : 'sin-leer'}`}
-                    onClick={() => marcarUna(n)}
-                    title={leida ? 'Leída' : 'Clic para marcar como leída'}
+                    className="campana-item sin-leer"
+                    title="Clic para abrir la notificación"
                   >
-                    <span className="campana-item-icon">
-                      <Icon name={icono} size={15} />
-                    </span>
-                    <span className="campana-item-body">
-                      <span className="campana-item-titulo">{n.titulo}</span>
-                      <span className="campana-item-msg">{n.mensaje}</span>
-                      <span className="campana-item-fecha">
-                        {fecha}
-                        {n.createdByName ? ` · ${n.createdByName}` : ''}
+                    <button
+                      type="button"
+                      className="campana-item-main"
+                      onClick={() => abrirNotificacion(n)}
+                    >
+                      <span className="campana-item-icon">
+                        <Icon name={icono} size={15} />
                       </span>
-                    </span>
-                    {!leida ? <span className="campana-punto" aria-hidden="true" /> : null}
-                  </button>
+                      <span className="campana-item-body">
+                        <span className="campana-item-titulo">{n.titulo}</span>
+                        <span className="campana-item-msg">{n.mensaje}</span>
+                        <span className="campana-item-fecha">
+                          {fecha}
+                          {n.createdByName ? ` · ${n.createdByName}` : ''}
+                        </span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="campana-leer-btn"
+                      onClick={() => soloMarcarLeida(n)}
+                      title="Marcar como leída"
+                      aria-label="Marcar como leída"
+                    >
+                      <Icon name="check" size={14} />
+                    </button>
+                  </div>
                 )
               })
             )}

@@ -7,6 +7,7 @@ import { ToastProvider } from './shared/contexts/ToastContext'
 import { ConnectividadProvider } from './shared/contexts/ConnectividadContext'
 import { ConfirmProvider } from './shared/contexts/ConfirmContext'
 import { AuthProvider } from './shared/contexts/AuthContext'
+import { iniciarBotonAtras } from './shared/services/botonAtrasService'
 import './styles/index.css'
 
 ReactDOM.createRoot(document.getElementById('root')).render(
@@ -27,3 +28,8 @@ ReactDOM.createRoot(document.getElementById('root')).render(
     </EnvironmentProvider>
   </React.StrictMode>
 )
+
+// BOTÓN ATRÁS EN ANDROID (clase nueva): MainActivity consulta a
+// window.__manejarBotonAtras antes de salir → cierra modales/paneles,
+// vuelve a la pantalla anterior o pide doble presión para salir.
+iniciarBotonAtras()

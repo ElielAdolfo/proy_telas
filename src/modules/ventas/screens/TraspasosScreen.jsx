@@ -3,6 +3,8 @@
 // ============================================================================
 
 import { Fragment, useEffect, useMemo, useState } from 'react'
+// CLASE NUEVA (notificacionesNavegacionService): la campana llega aquí con ?traspaso=<id>
+import { useSearchParams } from 'react-router-dom'
 import { PageHeader, TableLoading } from '../../../shared/components/PageHeader'
 import { Icon } from '../../../shared/components/Icon'
 import { EmptyState, Field } from '../../../shared/components/Common'
@@ -962,6 +964,8 @@ export default function TraspasosScreen() {
   } = useAuth()
   const confirm = useConfirm()
   const toast = useToast()
+  // Notificaciones: apertura directa de una solicitud (?traspaso=<id>)
+  const [searchParams, setSearchParams] = useSearchParams()
 
   const [activeTab, setActiveTab] = useState('traspasos')
   const [selectedCompanyId, setSelectedCompanyId] = useState('')
@@ -1145,6 +1149,49 @@ export default function TraspasosScreen() {
     load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [envId, companyId, branchId])
+
+  // ------------------------------------------------------------------
+  // NOTIFICACIONES: apertura directa de una solicitud de traspaso.
+  // Al llegar con ?traspaso=<id> (clic en la campana) se expande el
+  // detalle de ese traspaso, se ajustan los filtros para que sea visible
+  // y se limpia el parámetro (así "atrás" no reabre la búsqueda).
+  // ------------------------------------------------------------------
+  const traspasoDesdeUrl = searchParams.get('traspaso')
+
+  useEffect(() => {
+    if (!traspasoDesdeUrl || !data || !branchId) return
+
+    const encontrado = (data.traspasos || []).find(
+      (t) => String(t.id) === String(traspasoDesdeUrl)
+    )
+
+    // Limpiar el parámetro en cualquier caso para no repetir la apertura
+    setSearchParams({}, { replace: true })
+
+    if (!encontrado) {
+      toast.warning('Esa solicitud de traspaso no está disponible en esta sucursal.')
+      return
+    }
+
+    setActiveTab('traspasos')
+    setFiltroDireccion('todos_x')
+    setFiltroDestinoYId('')
+    if (esTraspasoAutomatico(encontrado)) setMostrarAutomaticas(true)
+    setExpandedId(String(encontrado.id))
+
+    // Desplazar la lista hasta la fila del traspaso (tabla y tarjeta móvil)
+    const timer = window.setTimeout(() => {
+      try {
+        document
+          .getElementById(`trs-fila-${encontrado.id}`)
+          ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      } catch {
+        /* scroll no disponible */
+      }
+    }, 250)
+    return () => window.clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [traspasoDesdeUrl, data, branchId])
 
   const opcionesDestinoY = useMemo(() => {
     const base = data?.sucursalesCatalogo?.length ? data.sucursalesCatalogo : sucursales
@@ -1989,7 +2036,7 @@ export default function TraspasosScreen() {
 
                     return (
                       <Fragment key={t.id}>
-                        <tr>
+                        <tr id={`trs-fila-${t.id}`}>
                           <td className="cell-main">
                             <span>{t.codigo || '—'}</span>
                             {t.codigoTrans ? (
@@ -2132,7 +2179,7 @@ export default function TraspasosScreen() {
                 const puedeEliminar = puedeEliminarTraspaso(t)
                 const tieneAjustes = Array.isArray(t.ajustes) && t.ajustes.length > 0
                 return (
-                  <div key={t.id} className="trs-mini-card">
+                  <div key={t.id} id={`trs-fila-${t.id}`} className="trs-mini-card">
                     <div className="trs-mini-top">
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                         <span className="chip">{t.codigo || '—'}</span>
