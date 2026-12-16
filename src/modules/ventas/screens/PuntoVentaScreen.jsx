@@ -493,6 +493,7 @@ function extraerRollosCerradosDeStock(stockDocs = [], inv = {}, branchId = '', b
         unidadIndex: u + 1,
         indice: idxGlobal,
         etiqueta: label,
+        codigoTienda: docItem.codigoTienda || '',
         referencia: refSub || origenCodigo || 'Rollo cerrado',
         numeroRollo: numRolloBase,
         origenCodigo: origenCodigo || 'Stock',
@@ -823,12 +824,15 @@ export default function PuntoVentaScreen() {
   const [panel, setPanel] = useState(null)
   const [inventario, setInventario] = useState(null)
   const [stockDocs, setStockDocs] = useState([])
+  const [tiposTelaPos, setTiposTelaPos] = useState([])
   const [precios, setPrecios] = useState(null)
   const [variables, setVariables] = useState([])
   const [colores, setColores] = useState([])
   const [ventas, setVentas] = useState(null)
 
   const [search, setSearch] = useState('')
+  const [buscarPorCodigo, setBuscarPorCodigo] = useState(false)
+  const [codigoNumero, setCodigoNumero] = useState('')
   const [filtroTelaId, setFiltroTelaId] = useState('')
   const [filtroColorId, setFiltroColorId] = useState('')
   const [filtroProveedorId, setFiltroProveedorId] = useState('')
@@ -874,7 +878,7 @@ export default function PuntoVentaScreen() {
       return
     }
     try {
-      const [panelRes, inventarioRes, stockRes, preciosRes, variablesRes, coloresRes] =
+      const [panelRes, inventarioRes, stockRes, preciosRes, variablesRes, coloresRes, tiposTelaRes] =
         await Promise.all([
           getPanelTesoreria(envId, companyId, branchId, user.uid),
           listarInventarioSucursal(envId, companyId, branchId, branch?.name || ''),
@@ -882,6 +886,7 @@ export default function PuntoVentaScreen() {
           listarPreciosSucursal(envId, companyId, branchId),
           listarTextil(envId, TEXTIL_COLS.variables, companyId),
           listarTextil(envId, TEXTIL_COLS.colores, companyId),
+          listarTextil(envId, TEXTIL_COLS.tiposTela, companyId),
         ])
       const ventasRes = panelRes.jornadaHoy
         ? await listarVentasDeJornada(envId, panelRes.jornadaHoy.id)
@@ -909,6 +914,7 @@ export default function PuntoVentaScreen() {
       setPanel(panelRes)
       setInventario(invEnriquecido)
       setStockDocs(activosStock)
+      setTiposTelaPos((tiposTelaRes || []).filter((t) => t && !t.deleted && t.enabled !== false))
       setPrecios(mapaPrecios(preciosRes))
       setVariables(
         variablesRes.filter((v) => v.mostrarEnCarrito === true && v.enabled !== false && !v.deleted)
@@ -1026,13 +1032,90 @@ export default function PuntoVentaScreen() {
 
   const limpiarFiltros = () => {
     setSearch('')
+    setCodigoNumero('')
     setFiltroTelaId('')
     setFiltroColorId('')
     setFiltroProveedorId('')
   }
 
+  // Mapa telaId → prefijo de tienda (Tipos de Tela)
+  const prefijosPorTela = useMemo(() => {
+    const mapa = new Map()
+    for (const t of tiposTelaPos || []) {
+      const pref = String(t?.prefijo || '').trim().toUpperCase().replace(/[^A-Z]/g, '')
+      if (t?.id && pref) mapa.set(String(t.id), pref.slice(0, 3))
+    }
+    return mapa
+  }, [tiposTelaPos])
+
+  // En modo "Buscar por código": si hay tela seleccionada y tiene prefijo,
+  // el prefijo queda BLOQUEADO y el input solo acepta números después de él.
+  const prefijoBloqueado =
+    buscarPorCodigo && filtroTelaId ? prefijosPorTela.get(String(filtroTelaId)) || '' : ''
+
+  // Texto completo buscado en modo código (prefijo + número)
+  const textoCodigoBuscado = buscarPorCodigo
+    ? (prefijoBloqueado ? `${prefijoBloqueado}${codigoNumero}` : search.trim())
+    : ''
+
+  const modoCodigoActivo = buscarPorCodigo
+
+  const cambiarSearchModoCodigo = (valor) => {
+    if (prefijoBloqueado) {
+      // El prefijo no se puede borrar: se re-agrega y solo se aceptan dígitos
+      let resto = String(valor || '')
+      if (resto.toLowerCase().startsWith(prefijoBloqueado.toLowerCase())) {
+        resto = resto.slice(prefijoBloqueado.length)
+      }
+      setCodigoNumero(resto.replace(/[^0-9]/g, '').slice(0, 6))
+    } else {
+      setSearch(valor)
+    }
+  }
+
+  // RESULTADOS POR ROLLO (modo código): cada rollo cerrado se muestra por
+  // separado. Coincidencia por prefijo: buscar "T1" muestra T1, T10, T100...
+  const rollosPorCodigo = useMemo(() => {
+    if (!inventario || !modoCodigoActivo) return []
+    const q = textoCodigoBuscado.trim().toLowerCase()
+    const resultados = []
+    for (const inv of inventario) {
+      if (filtroTelaId && String(inv.telaId) !== String(filtroTelaId)) continue
+      if (filtroColorId && String(inv.colorId) !== String(filtroColorId)) continue
+      if (filtroProveedorId && String(inv.proveedorId) !== String(filtroProveedorId)) continue
+      const precio = precios?.get(`${inv.proveedorId}|${inv.telaId}`) || null
+      const cerrados =
+        inv.rollosCerradosDetalle?.length > 0
+          ? inv.rollosCerradosDetalle
+          : extraerRollosCerradosDeStock(stockDocs, inv, branchId, branch?.name || '')
+      for (const rollo of cerrados) {
+        const codigo = String(rollo?.codigoTienda || '')
+        if (q && !codigo.toLowerCase().startsWith(q)) continue
+        if (!q && !codigo) continue // con lista vacía solo se ven SIN código al limpiar búsqueda
+        resultados.push({ inv, rollo, precio })
+      }
+    }
+    resultados.sort((a, b) => {
+      const na = Number(String(a.rollo?.codigoTienda || '').replace(/^[A-Z]+/i, '')) || 0
+      const nb = Number(String(b.rollo?.codigoTienda || '').replace(/^[A-Z]+/i, '')) || 0
+      return na - nb
+    })
+    return resultados
+  }, [
+    inventario,
+    modoCodigoActivo,
+    textoCodigoBuscado,
+    filtroTelaId,
+    filtroColorId,
+    filtroProveedorId,
+    precios,
+    stockDocs,
+    branchId,
+    branch,
+  ])
+
   const hayFiltrosActivos = Boolean(
-    search.trim() || filtroTelaId || filtroColorId || filtroProveedorId
+    search.trim() || codigoNumero || filtroTelaId || filtroColorId || filtroProveedorId || buscarPorCodigo
   )
 
   const filtered = useMemo(() => {
@@ -1817,18 +1900,71 @@ export default function PuntoVentaScreen() {
           <div className="toolbar">
             <div className="search grow">
               <span className="lead-icon">
-                <Icon name="search" size={16} />
+                <Icon name={buscarPorCodigo ? 'barcode' : 'search'} size={16} />
               </span>
-              <input
-                className="input"
-                placeholder="Buscar por marca, tela o color…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                aria-label="Buscar productos"
-              />
+              {buscarPorCodigo && prefijoBloqueado ? (
+                <input
+                  className="input"
+                  placeholder="Nº (el prefijo está bloqueado)"
+                  value={`${prefijoBloqueado}${codigoNumero}`}
+                  onChange={(e) => cambiarSearchModoCodigo(e.target.value)}
+                  aria-label="Buscar rollo por código de tienda"
+                  inputMode="numeric"
+                  style={{ fontWeight: 700 }}
+                />
+              ) : (
+                <input
+                  className="input"
+                  placeholder={
+                    buscarPorCodigo
+                      ? 'Código de tienda (ej. T1 — muestra T1, T10…)'
+                      : 'Buscar por marca, tela o color…'
+                  }
+                  value={search}
+                  onChange={(e) => cambiarSearchModoCodigo(e.target.value)}
+                  aria-label="Buscar productos"
+                />
+              )}
             </div>
-            <span className="list-count">{filtered.length} producto(s) con stock</span>
+            <span className="list-count">
+              {modoCodigoActivo
+                ? `${rollosPorCodigo.length} rollo(s) por código`
+                : `${filtered.length} producto(s) con stock`}
+            </span>
           </div>
+
+          <label
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              fontSize: '0.85rem',
+              fontWeight: 600,
+              cursor: 'pointer',
+              userSelect: 'none',
+              width: 'fit-content',
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={buscarPorCodigo}
+              onChange={(e) => {
+                setBuscarPorCodigo(e.target.checked)
+                setCodigoNumero('')
+              }}
+              aria-label="Buscar por código"
+            />
+            <span>Buscar por código</span>
+            {buscarPorCodigo && filtroTelaId && !prefijoBloqueado ? (
+              <span className="cell-sub">(esta tela no tiene prefijo definido)</span>
+            ) : null}
+            {buscarPorCodigo && !filtroTelaId ? (
+              <span className="cell-sub">(elija el Tipo de tela para bloquear el prefijo)</span>
+            ) : null}
+            {prefijoBloqueado ? (
+              <span className="chip-codigo-tienda">Prefijo {prefijoBloqueado} bloqueado</span>
+            ) : null}
+          </label>
 
           <div
             style={{
@@ -1841,7 +1977,10 @@ export default function PuntoVentaScreen() {
             <select
               className="select"
               value={filtroTelaId}
-              onChange={(e) => setFiltroTelaId(e.target.value)}
+              onChange={(e) => {
+                setFiltroTelaId(e.target.value)
+                setCodigoNumero('')
+              }}
               aria-label="Filtrar por tipo de tela"
             >
               <option value="">Tipo de tela (todas)</option>
@@ -1885,6 +2024,77 @@ export default function PuntoVentaScreen() {
             </button>
           </div>
 
+          {modoCodigoActivo ? (
+            <div className="pos-grid" style={{ maxHeight: '68vh', overflowY: 'auto', paddingRight: 4 }}>
+              {rollosPorCodigo.map(({ inv, rollo, precio }) => {
+                const precioRollo = precio
+                  ? calcularPrecioUnitarioRollo(precio, rollo, inv.metrajeEstandar)
+                  : null
+                const tieneCodigo = Boolean(rollo.codigoTienda)
+                return (
+                  <div key={rollo.id} className={`pos-card ${tieneCodigo ? '' : 'rollo-sin-codigo'}`}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      {tieneCodigo ? (
+                        <span className="chip-codigo-tienda">
+                          <Icon name="tag" size={11} /> {rollo.codigoTienda}
+                        </span>
+                      ) : (
+                        <span className="chip" style={{ background: '#ffe4e6', color: '#b91c1c' }}>
+                          Sin código
+                        </span>
+                      )}
+                      <span className="cell-sub">{rollo.numeroRollo || rollo.etiqueta}</span>
+                    </div>
+                    <div className="pos-card-title">{inv.telaNombre}</div>
+                    <div className="pos-card-sub">
+                      {inv.proveedorNombre} · {inv.colorNombre}
+                    </div>
+                    <div className="pos-meta">
+                      {formatMetros(Number(rollo.metraje) || 0)} m · origen: {rollo.origenCodigo || 'Stock'}
+                    </div>
+                    {precio ? (
+                      <>
+                        <div className="pos-precio">
+                          {formatBs(precioRollo)} Bs <span className="pos-precio-sub">/ rollo</span>
+                        </div>
+                        {canVender ? (
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            onClick={() => {
+                              insertarRollosSeleccionadosAlCarrito(inv, precio, [rollo])
+                              toast.success(
+                                `Rollo ${tieneCodigo ? rollo.codigoTienda : rollo.etiqueta} agregado al carrito.`
+                              )
+                            }}
+                          >
+                            <Icon name="plus" size={15} /> Agregar al carrito
+                          </button>
+                        ) : null}
+                      </>
+                    ) : (
+                      <div className="pos-card-sinprecio">Sin precio asignado en esta sucursal</div>
+                    )}
+                  </div>
+                )
+              })}
+              {rollosPorCodigo.length === 0 ? (
+                <EmptyState
+                  icon="boxes"
+                  title={
+                    textoCodigoBuscado
+                      ? `Sin rollo con código ${textoCodigoBuscado}`
+                      : 'Sin rollos cerrados para mostrar'
+                  }
+                  description={
+                    textoCodigoBuscado
+                      ? 'La coincidencia es por prefijo: buscar T1 muestra T1, T10… Revise el código o pulse Limpiar.'
+                      : 'Escriba el código del rollo (ej. T1) o ajuste los filtros.'
+                  }
+                />
+              ) : null}
+            </div>
+          ) : (
           <div className="pos-grid" style={{ maxHeight: '68vh', overflowY: 'auto', paddingRight: 4 }}>
             {filtered.map((inv) => {
               const precio = precios.get(`${inv.proveedorId}|${inv.telaId}`)
@@ -2075,9 +2285,10 @@ export default function PuntoVentaScreen() {
                 </div>
               )
             })}
-          </div>
+            </div>
+          )}
 
-          {filtered.length === 0 ? (
+          {filtered.length === 0 && !modoCodigoActivo ? (
             <EmptyState
               icon="boxes"
               title={hayFiltrosActivos ? 'Sin resultados' : 'Sin stock visible en esta sucursal'}
@@ -2373,18 +2584,38 @@ export default function PuntoVentaScreen() {
                   r,
                   modalSeleccionRollos.inv.metrajeEstandar
                 )
+                const tieneCodigo = Boolean(r.codigoTienda)
                 return (
                   <button
                     key={r.id}
                     type="button"
                     onClick={() => toggleRolloEnModal(r.id)}
-                    className={`pos-modal-rollo-item${checked ? ' is-selected' : ''}`}
+                    className={`pos-modal-rollo-item${checked ? ' is-selected' : ''} ${
+                      tieneCodigo ? '' : 'rollo-sin-codigo'
+                    }`}
                     aria-pressed={checked}
                   >
                     <div>
-                      <div style={{ fontWeight: checked ? 700 : 500 }}>
+                      <div
+                        style={{
+                          fontWeight: checked ? 700 : 500,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          flexWrap: 'wrap',
+                        }}
+                      >
                         {checked ? '☑ ' : '☐ '}
-                        {r.etiqueta}
+                        {tieneCodigo ? (
+                          <span className="chip-codigo-tienda">
+                            <Icon name="tag" size={11} /> {r.codigoTienda}
+                          </span>
+                        ) : (
+                          <span className="chip" style={{ background: '#ffe4e6', color: '#b91c1c' }}>
+                            Sin código
+                          </span>
+                        )}
+                        <span>{r.etiqueta}</span>
                       </div>
                       {r.referencia ? <div className="pos-meta">{r.referencia}</div> : null}
                     </div>

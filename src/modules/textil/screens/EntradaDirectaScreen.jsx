@@ -32,6 +32,9 @@ import {
   hoyISO,
   uidAleatorio,
   diferenciasEntre,
+  normalizarPrefijoTela,
+  numerosUsadosCodigoTienda,
+  analizarNumeroCodigoTienda,
 } from '../../../shared/services/textilService'
 import { createDoc, listWhere } from '../../../shared/services/firestoreService'
 import {
@@ -640,6 +643,7 @@ function crearRolloBase(colorId = '', metrajeDefault = 0, precioDefault = 0, ord
     metraje: Number(metrajeDefault) || 0,
     precio: Number(precioDefault) || 0,
     observacion: '',
+    codigoTienda: '',
     variablesOrdenables: varsObj,
   }
 }
@@ -855,6 +859,14 @@ async function ingresarAStockActual(envId, companyId, ped, catalogos, actorSessi
         correlativoRollo += 1
         const numeroRollo = `R-${correlativoRollo}`
 
+        // Código único de tienda: solo cuando la fila representa EXACTAMENTE
+        // 1 rollo y la fila tiene número asignado. El prefijo viene del tipo
+        // de tela; el número se valida al guardar (guardarCodigosTienda...).
+        const codigoTiendaNum =
+          cantRollos === 1 ? Math.floor(Number(rol.codigoTienda) || 0) : 0
+        const prefijoTelaDoc = normalizarPrefijoTela(tela?.prefijo || '')
+        const conCodigo = codigoTiendaNum > 0 && Boolean(prefijoTelaDoc)
+
         await createDoc(envId, TEXTIL_COLS.stock, null, {
           companyId,
           codigoEnvio: 'DIRECTO-BOLIVIA',
@@ -878,6 +890,9 @@ async function ingresarAStockActual(envId, companyId, ped, catalogos, actorSessi
           colorNombre: col?.nombre || '',
           colorHex: col?.hex || '#cbd5e1',
           numeroRollo,
+          codigoTienda: conCodigo ? `${prefijoTelaDoc}${codigoTiendaNum}` : null,
+          codigoTiendaNumero: conCodigo ? codigoTiendaNum : null,
+          codigoTiendaActualizadoPor: conCodigo ? actorRegistro?.usuarioNombre || '' : '',
           cantidadRollos: 1,
           metrajePorRollo: metPorRollo,
           monedaId: ped.monedaId || monedaBob,
@@ -2470,6 +2485,8 @@ function EntradaDirectaEditor({
     () => buscarPorId(catalogos?.telas || [], form.telaId),
     [catalogos?.telas, form.telaId]
   )
+  // Prefijo del tipo de tela seleccionado: alimenta la columna "Código tienda"
+  const prefijoTelaEdicion = normalizarPrefijoTela(telaSeleccionada?.prefijo || '')
   const lineasResumenRollos = useMemo(
     () => construirLineasResumenRollos(form.grupos, catalogos?.colores || []),
     [form.grupos, catalogos?.colores]
@@ -2748,8 +2765,21 @@ function EntradaDirectaEditor({
           rollos: g.rollos.map((r) => {
             if (r.id !== rolloId) return r
             if (campo === 'colorId') return { ...r, colorId: String(valor || '') }
-            if (campo === 'cantidad')
-              return { ...r, cantidad: Math.max(1, parseInt(valor || 1, 10) || 1) }
+            if (campo === 'cantidad') {
+              const nuevaCantidad = Math.max(1, parseInt(valor || 1, 10) || 1)
+              // Regla: solo las filas de 1 rollo admiten código de tienda.
+              // Si la cantidad pasa a > 1, el código se limpia (se codifica
+              // después desde Stock actual → Poner prefijos).
+              return {
+                ...r,
+                cantidad: nuevaCantidad,
+                codigoTienda: nuevaCantidad === 1 ? r.codigoTienda || '' : '',
+              }
+            }
+            if (campo === 'codigoTienda') {
+              const soloNumeros = String(valor || '').replace(/[^0-9]/g, '').slice(0, 6)
+              return { ...r, codigoTienda: soloNumeros }
+            }
             if (campo === 'metraje') {
               const nuevoMet = Math.max(0, parseFloat(valor || 0) || 0)
               const nextPrecio =
@@ -2803,6 +2833,25 @@ function EntradaDirectaEditor({
     const cant = todos.reduce((acc, r) => acc + Number(r.cantidad || 0), 0)
     if (todos.length === 0 || cant <= 0)
       return 'Agrega al menos un rollo/color con cantidad mayor a 0.'
+
+    // Códigos de tienda: solo filas con cantidad = 1; el prefijo viene del
+    // tipo de tela seleccionado; sin prefijo no se puede codificar aquí.
+    const prefijoTela = normalizarPrefijoTela(telaSeleccionada?.prefijo || '')
+    const numerosVistos = new Map()
+    for (const r of todos) {
+      const n = Math.floor(Number(r.codigoTienda) || 0)
+      if (!n) continue
+      if (Number(r.cantidad || 1) !== 1) {
+        return 'Solo las filas de 1 rollo pueden llevar código de tienda. Quite el código de las filas con cantidad mayor.'
+      }
+      if (!prefijoTela) {
+        return `El tipo de tela "${telaSeleccionada?.nombre || '—'}" no tiene prefijo definido. Defínalo en Tipos de Tela o quite los códigos.`
+      }
+      if (numerosVistos.has(n)) {
+        return `El código ${prefijoTela}${n} está asignado a dos filas distintas de esta entrada. Cada rollo necesita un número propio.`
+      }
+      numerosVistos.set(n, r)
+    }
     return ''
   }
 
@@ -2910,6 +2959,42 @@ function EntradaDirectaEditor({
     if (err) {
       setError(err)
       return
+    }
+    // Códigos de tienda: verifica contra TODO el sistema antes de crear los
+    // rollos (un número ya ocupado bloquea; un salto pide confirmación).
+    const prefijoTela = normalizarPrefijoTela(telaSeleccionada?.prefijo || '')
+    const numerosPedidos = form.grupos
+      .flatMap((g) => g.rollos)
+      .filter(
+        (r) =>
+          Number(r.cantidad || 1) === 1 && Math.floor(Number(r.codigoTienda) || 0) > 0
+      )
+      .map((r) => Math.floor(Number(r.codigoTienda)))
+    if (numerosPedidos.length > 0 && prefijoTela) {
+      try {
+        const usados = await numerosUsadosCodigoTienda(envId)
+        for (const n of numerosPedidos) {
+          const an = analizarNumeroCodigoTienda(n, usados)
+          if (!an.ok) {
+            setError(an.error)
+            return
+          }
+          if (an.salto) {
+            const listaSalto = an.faltantes.map((f) => `${prefijoTela}${f}`).join(', ')
+            const ok = await confirm({
+              title: 'Salto en la numeración',
+              message: `El número ${prefijoTela}${n} deja vacíos los códigos ${listaSalto} (el correlativo global del sistema va por el máximo usado). ¿Desea mantener ${prefijoTela}${n} de todas formas?`,
+              type: 'warning',
+              confirmText: `Mantener ${prefijoTela}${n}`,
+              cancelText: 'Cancelar',
+            })
+            if (!ok) return
+          }
+        }
+      } catch {
+        // Si la verificación previa falla por conexión, el guardado continúa;
+        // los rollos se crean sin bloquear por un error de lectura.
+      }
     }
     if (form.monedaId && !esMonedaBolivianos(form.monedaId, monedas)) {
       const mon = buscarPorId(monedas, form.monedaId)
@@ -3362,6 +3447,7 @@ function EntradaDirectaEditor({
                         <th>Color</th>
                         <th>Cant. Rollos</th>
                         <th>Metraje (m)</th>
+                        <th>Código tienda</th>
                         {ordenables.map((o) => (
                           <th key={o.instanciaId}>{o.etiquetaInstancia || o.nombreBase}</th>
                         ))}
@@ -3423,6 +3509,44 @@ function EntradaDirectaEditor({
                                   }
                                   aria-label="Metraje por rollo"
                                 />
+                              )}
+                            </td>
+                            <td>
+                              {Number(rol.cantidad || 1) !== 1 ? (
+                                <span
+                                  className="cell-sub"
+                                  title="Solo las filas de 1 rollo admiten código aquí; los lotes se codifican en Stock actual → Poner prefijos"
+                                  style={{ maxWidth: 130, display: 'inline-block' }}
+                                >
+                                  Se codifica en Stock
+                                </span>
+                              ) : soloLectura ? (
+                                <span className="ed-readonly-pill">
+                                  {rol.codigoTienda ? `${prefijoTelaEdicion}${rol.codigoTienda}` : '—'}
+                                </span>
+                              ) : prefijoTelaEdicion ? (
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                                  <span style={{ fontWeight: 800, color: '#15803d' }}>{prefijoTelaEdicion}</span>
+                                  <input
+                                    className="input mini-input"
+                                    inputMode="numeric"
+                                    placeholder="Nº"
+                                    value={rol.codigoTienda || ''}
+                                    onChange={(e) =>
+                                      actualizarCampoRollo(grp.id, rol.id, 'codigoTienda', e.target.value)
+                                    }
+                                    aria-label="Número de código de tienda"
+                                    style={{ maxWidth: 92 }}
+                                  />
+                                </div>
+                              ) : (
+                                <span
+                                  className="cell-sub"
+                                  title="Defina un prefijo en Tipos de Tela para poder codificar"
+                                  style={{ maxWidth: 150, display: 'inline-block' }}
+                                >
+                                  Define un prefijo en Tipos de Tela
+                                </span>
                               )}
                             </td>
                             {ordenables.map((o) => {
@@ -3688,6 +3812,28 @@ function EntradaDirectaEditor({
                                 actualizarCampoRollo(grp.id, rol.id, 'metraje', e.target.value)
                               }
                             />
+                          )}
+                        </div>
+                        <div className="rollo-mini-field">
+                          <span>Código tienda ({prefijoTelaEdicion || 'sin prefijo'})</span>
+                          {Number(rol.cantidad || 1) !== 1 ? (
+                            <span className="ed-readonly-pill">Se codifica en Stock</span>
+                          ) : soloLectura ? (
+                            <span className="ed-readonly-pill">
+                              {rol.codigoTienda ? `${prefijoTelaEdicion}${rol.codigoTienda}` : '—'}
+                            </span>
+                          ) : prefijoTelaEdicion ? (
+                            <input
+                              className="input"
+                              inputMode="numeric"
+                              placeholder="Nº"
+                              value={rol.codigoTienda || ''}
+                              onChange={(e) =>
+                                actualizarCampoRollo(grp.id, rol.id, 'codigoTienda', e.target.value)
+                              }
+                            />
+                          ) : (
+                            <span className="ed-readonly-pill">Define un prefijo en Tipos de Tela</span>
                           )}
                         </div>
                         <div className="rollo-mini-field">

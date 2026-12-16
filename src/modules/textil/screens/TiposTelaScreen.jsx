@@ -18,6 +18,8 @@ import {
   siguienteCodigoCatalogo,
   actorFromSession,
   diferenciasEntre,
+  normalizarPrefijoTela,
+  validarPrefijoTela,
 } from '../../../shared/services/textilService'
 
 const MODULE_KEY = 'textil_tipos_tela'
@@ -140,7 +142,7 @@ export default function TiposTelaScreen() {
     const q = search.trim().toLowerCase()
     if (q) {
       list = list.filter((t) =>
-        [t?.codigo, t?.nombre].some((v) => String(v || '').toLowerCase().includes(q))
+        [t?.codigo, t?.nombre, t?.prefijo].some((v) => String(v || '').toLowerCase().includes(q))
       )
     }
     if (statusFilter !== 'all') {
@@ -304,6 +306,7 @@ export default function TiposTelaScreen() {
             <tr>
               <th>Código</th>
               <th>Nombre de la Tela</th>
+              <th>Prefijo</th>
               <th>Estado</th>
               {conAcciones ? <th className="cell-actions">Acciones</th> : null}
             </tr>
@@ -311,13 +314,13 @@ export default function TiposTelaScreen() {
           <tbody>
             {!filtered ? (
               <tr>
-                <td colSpan={conAcciones ? 4 : 3}>
+                <td colSpan={conAcciones ? 5 : 4}>
                   <TableLoading />
                 </td>
               </tr>
             ) : filtered.length === 0 ? (
               <tr>
-                <td colSpan={conAcciones ? 4 : 3}>
+                <td colSpan={conAcciones ? 5 : 4}>
                   <EmptyState
                     icon="layers"
                     title={filtersActive ? 'Sin resultados' : 'Aún no hay tipos de tela'}
@@ -336,6 +339,15 @@ export default function TiposTelaScreen() {
                     <span className="chip">{t.codigo}</span>
                   </td>
                   <td className="cell-main">{t.nombre}</td>
+                  <td>
+                    {t.prefijo ? (
+                      <span className="chip" title={`Códigos de tienda con prefijo ${t.prefijo}NN`}>
+                        {t.prefijo}
+                      </span>
+                    ) : (
+                      <span className="cell-sub">—</span>
+                    )}
+                  </td>
                   <td>
                     <StatusBadge enabled={t.enabled !== false} deleted={Boolean(t.deleted)} />
                   </td>
@@ -384,6 +396,7 @@ export default function TiposTelaScreen() {
             <div key={t.id} className="tt-mini-card">
               <div className="tt-mini-top">
                 <span className="chip">{t.codigo}</span>
+                {t.prefijo ? <span className="chip">Prefijo: {t.prefijo}</span> : null}
                 <StatusBadge enabled={t.enabled !== false} deleted={Boolean(t.deleted)} />
               </div>
               <div className="tt-mini-title">{t.nombre}</div>
@@ -434,9 +447,11 @@ function TipoTelaFormModal({ initial, actor, companyId, envId, onClose, onSaved 
   const [form, setForm] = useState({
     codigo: initial?.codigo || '',
     nombre: initial?.nombre || '',
+    prefijo: initial?.prefijo || '',
   })
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [prefijoAviso, setPrefijoAviso] = useState('')
 
   useEffect(() => {
     if (isEdit) return undefined
@@ -457,12 +472,35 @@ function TipoTelaFormModal({ initial, actor, companyId, envId, onClose, onSaved 
     }
   }, [envId, companyId, isEdit])
 
+  const cambiarPrefijo = (valor) => {
+    if (error) setError('')
+    const normalizado = normalizarPrefijoTela(valor)
+    setForm((f) => ({ ...f, prefijo: normalizado }))
+    if (
+      isEdit &&
+      normalizarPrefijoTela(initial?.prefijo) &&
+      normalizado &&
+      normalizado !== normalizarPrefijoTela(initial?.prefijo)
+    ) {
+      setPrefijoAviso(
+        `Está cambiando el prefijo de "${normalizarPrefijoTela(
+          initial?.prefijo
+        )}" a "${normalizado}". Los códigos de tienda ya asignados (ej. ${normalizarPrefijoTela(
+          initial?.prefijo
+        )}1) se conservan y siguen siendo buscables; los NUEVOS códigos usarán el prefijo "${normalizado}".`
+      )
+    } else {
+      setPrefijoAviso('')
+    }
+  }
+
   const submit = async (e) => {
     e.preventDefault()
     setError('')
 
     const codigo = String(form.codigo || '').trim()
     const nombre = String(form.nombre || '').trim()
+    const prefijoRaw = String(form.prefijo || '').trim()
 
     if (!codigo) {
       setError('El código automático aún se está generando; espere un instante.')
@@ -473,10 +511,22 @@ function TipoTelaFormModal({ initial, actor, companyId, envId, onClose, onSaved 
       return
     }
 
+    // Valida el prefijo (formato + unicidad entre tipos ACTIVOS de la empresa)
+    const validacion = await validarPrefijoTela(envId, companyId, prefijoRaw, isEdit ? initial.id : null)
+    if (!validacion.ok) {
+      setError(validacion.error)
+      return
+    }
+    const prefijo = validacion.prefijo
+
     setSaving(true)
     try {
       if (isEdit) {
-        const diferencias = diferenciasEntre(initial, { codigo, nombre }, ['codigo', 'nombre']).map((d) => ({
+        const diferencias = diferenciasEntre(initial, { codigo, nombre, prefijo }, [
+          'codigo',
+          'nombre',
+          'prefijo',
+        ]).map((d) => ({
           campo: d.campo,
           antes: d.antes,
           despues: d.despues,
@@ -485,7 +535,7 @@ function TipoTelaFormModal({ initial, actor, companyId, envId, onClose, onSaved 
           envId,
           TEXTIL_COLS.tiposTela,
           initial.id,
-          { codigo, nombre },
+          { codigo, nombre, prefijo },
           {
             actor,
             companyId,
@@ -499,7 +549,7 @@ function TipoTelaFormModal({ initial, actor, companyId, envId, onClose, onSaved 
           envId,
           TEXTIL_COLS.tiposTela,
           companyId,
-          { codigo, nombre },
+          { codigo, nombre, prefijo },
           {
             actor,
             companyId,
@@ -529,6 +579,39 @@ function TipoTelaFormModal({ initial, actor, companyId, envId, onClose, onSaved 
           }
         >
           <input id="tela-codigo" className="input" value={form.codigo} readOnly placeholder="Generando…" />
+        </Field>
+        <Field
+          label="Prefijo de tienda (opcional)"
+          htmlFor="tela-prefijo"
+          hint={
+            '1 a 3 letras (A-Z). Se usa para los códigos únicos de tienda de los rollos: ej. "T" → T1, T2, T3... '
+            + 'No puede repetirse entre los tipos de tela habilitados de la empresa.'
+          }
+        >
+          <input
+            id="tela-prefijo"
+            className="input"
+            value={form.prefijo}
+            onChange={(e) => cambiarPrefijo(e.target.value)}
+            placeholder="Ej: T para Tafeta, E para Encaje"
+            maxLength={3}
+            style={{ textTransform: 'uppercase', maxWidth: 160 }}
+          />
+          {prefijoAviso ? (
+            <div
+              style={{
+                marginTop: 6,
+                fontSize: '0.8rem',
+                color: '#92400e',
+                background: '#fef3c7',
+                border: '1px solid #fcd34d',
+                borderRadius: 8,
+                padding: '6px 10px',
+              }}
+            >
+              {prefijoAviso}
+            </div>
+          ) : null}
         </Field>
         <Field label="Nombre de la Tela" required error={error || undefined} htmlFor="tela-nombre">
           <input

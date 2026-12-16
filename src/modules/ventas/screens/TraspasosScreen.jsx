@@ -107,6 +107,7 @@ function quitarAlturaDeTexto(texto = '') {
 function formatearDetalleRolloEnumerado(p, indexOrden) {
   const metrosRollo = formatMetros(p.metrajePorRollo)
   const partes = [`METROS : ${metrosRollo} m`]
+  if (p.codigoTienda) partes.push(`Tienda: ${p.codigoTienda}`)
   if (p.numeroRollo) partes.push(`Rollo ${p.numeroRollo}`)
   const cfgSinAltura = quitarAlturaDeTexto(p.extra || p.configuracion || '')
     .replace(/\bROLLO\s+(CERRADO|ABIERTO)\b\s*·?\s*/gi, '')
@@ -3539,6 +3540,7 @@ function FormularioTraspasoVista({
           r.telaNombre,
           r.colorNombre,
           r.numeroRollo,
+          r.codigoTienda,
           r.cfgTexto,
           r.presupuestoCodigo,
           r.pedidoCodigo,
@@ -4179,11 +4181,28 @@ function FormularioTraspasoVista({
                       (Number(u.disponibleReal) || 1) === 1 || u.unidadIndex === 1
 
                     return (
-                      <div key={`${u.id}-${u.unidadIndex}`} className="trs-stock-fila">
+                      <div
+                        key={`${u.id}-${u.unidadIndex}`}
+                        className={`trs-stock-fila ${u.esRolloAbierto ? '' : u.codigoTienda ? '' : 'rollo-sin-codigo'}`}
+                      >
                         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, flex: 1, minWidth: 0 }}>
                           <span className="trs-rollo-orden">{ordenNum}</span>
                           <div className="trs-rollo-info">
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              {!u.esRolloAbierto && u.codigoTienda ? (
+                                <span className="chip-codigo-tienda">
+                                  <Icon name="tag" size={11} /> {u.codigoTienda}
+                                </span>
+                              ) : null}
+                              {!u.esRolloAbierto && !u.codigoTienda ? (
+                                <span
+                                  className="chip"
+                                  style={{ background: '#ffe4e6', color: '#b91c1c' }}
+                                  title="Rollo sin código de tienda asignado"
+                                >
+                                  Sin código
+                                </span>
+                              ) : null}
                               <strong>{u.telaNombre || '—'}</strong>
                               <span>·</span>
                               <span>{u.proveedorNombre || '—'}</span>

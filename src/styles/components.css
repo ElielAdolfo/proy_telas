@@ -2401,3 +2401,34 @@ select.ctx-select-mini:focus-visible {
 
 /* ---------- Vencimientos de vendedores ---------- */
 .vigencia-linea { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border-subtle, #f1f5f9); font-size: 0.88rem; }
+
+/* ---------- Códigos únicos de tienda (rollos sin código) ---------- */
+/* Identificación visual: fondo rosado claro + texto rojo para los rollos
+   que aún NO tienen código de tienda asignado. Se usa en Stock actual,
+   Punto de Venta y Traspasos. */
+.rollo-sin-codigo {
+  background-color: #ffe4e6 !important;
+}
+.rollo-sin-codigo td,
+.rollo-sin-codigo .cell-main,
+.rollo-sin-codigo .cell-sub,
+.rollo-sin-codigo strong {
+  color: #b91c1c !important;
+}
+.rollo-sin-codigo .stk-rollo-item-ref,
+.rollo-sin-codigo .pos-card-sub {
+  color: #b91c1c !important;
+}
+.chip-codigo-tienda {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #f0fdf4;
+  color: #15803d;
+  border: 1px solid #86efac;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}

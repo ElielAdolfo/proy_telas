@@ -4,6 +4,7 @@ import { PageHeader, TableLoading } from '../../../shared/components/PageHeader'
 import { Icon } from '../../../shared/components/Icon'
 import { EmptyState } from '../../../shared/components/Common'
 import { AbrirRolloModal } from '../../../shared/components/ventas/AbrirRolloModal'
+import { PonerPrefijosModal } from '../../../shared/components/textil/PonerPrefijosModal'
 import { useEnvironment } from '../../../shared/contexts/EnvironmentContext'
 import { useAuth } from '../../../shared/contexts/AuthContext'
 import { useToast } from '../../../shared/contexts/ToastContext'
@@ -40,6 +41,24 @@ const numeroSeguro = (v) => {
   if (v === null || v === undefined || v === '') return null
   const n = Number(v)
   return Number.isFinite(n) ? n : null
+}
+
+const resolverCodigoColorProveedor = (relaciones = [], proveedorId, telaId, colorId) => {
+  const pId = String(proveedorId ?? '').trim()
+  const tId = String(telaId ?? '').trim()
+  const cId = String(colorId ?? '').trim()
+  if (!pId || !tId || !cId || !Array.isArray(relaciones)) return ''
+
+  const match = relaciones.find(
+    (rel) =>
+      rel &&
+      !rel.deleted &&
+      rel.enabled !== false &&
+      String(rel.proveedorId ?? '').trim() === pId &&
+      String(rel.telaId ?? '').trim() === tId &&
+      String(rel.colorId ?? '').trim() === cId
+  )
+  return String(match?.codigoProveedor ?? '').trim()
 }
 
 const cargarSucursalesActivas = async (envId, companyId) => {
@@ -510,7 +529,8 @@ function agruparStockSucursal(
   sucursales = [],
   branchId = '',
   branchName = '',
-  inventarioSucursalDocs = []
+  inventarioSucursalDocs = [],
+  provTelaColorDocs = []
 ) {
   const grupos = new Map()
   const bIdTarget = String(branchId || '').trim()
@@ -539,6 +559,13 @@ function agruparStockSucursal(
     const claveGrupo = `${provClave}|${telaClave}|${colorClave}`
 
     if (!grupos.has(claveGrupo)) {
+      const codigoColorProveedor = resolverCodigoColorProveedor(
+        provTelaColorDocs,
+        r.proveedorId,
+        r.telaId,
+        r.colorId
+      )
+
       grupos.set(claveGrupo, {
         id: claveGrupo,
         ubicacionId: ubicacion.id,
@@ -551,10 +578,12 @@ function agruparStockSucursal(
         colorId: r.colorId ?? null,
         colorNombre: r.colorNombre || '',
         colorHex: r.colorHex || '#cbd5e1',
+        codigoColorProveedor,
         monedaId: r.monedaId ?? null,
         totalRollos: 0,
         rollosCerradosCount: 0,
         rollosAbiertosCount: 0,
+        rollosSinPrefijoCount: 0,
         metrosAbiertosTotal: 0,
         rollosAbiertosInv: [],
         fechaIngreso: r.fechaIngreso || '',
@@ -565,6 +594,15 @@ function agruparStockSucursal(
     }
 
     const g = grupos.get(claveGrupo)
+    if (!g.codigoColorProveedor) {
+      g.codigoColorProveedor = resolverCodigoColorProveedor(
+        provTelaColorDocs,
+        r.proveedorId ?? g.proveedorId,
+        r.telaId ?? g.telaId,
+        r.colorId ?? g.colorId
+      )
+    }
+
     g.totalRollos += cantDoc
     if (esAbierto) {
       g.rollosAbiertosCount += cantDoc
@@ -573,6 +611,10 @@ function agruparStockSucursal(
       }
     } else {
       g.rollosCerradosCount += cantDoc
+      const tieneCodigoTienda = Boolean(String(r.codigoTienda || '').trim())
+      if (!tieneCodigoTienda) {
+        g.rollosSinPrefijoCount += cantDoc
+      }
     }
 
     if (!g.colorHex && r.colorHex) g.colorHex = r.colorHex
@@ -692,7 +734,9 @@ function construirDetalleGrupoModal(
       rollos.push({
         indice: idxGlobal,
         id: `${docItem?.id || 'rollo'}-${u + 1}`,
+        stockDocId: docItem?.id || null,
         etiqueta: labelRollo,
+        codigoTienda: docItem?.codigoTienda || '',
         tipoRollo: esAbierto ? 'ABIERTO' : 'CERRADO',
         referencia: refCodigo,
         metraje,
@@ -707,6 +751,7 @@ function construirDetalleGrupoModal(
         ubicacionActual: docItem?.ubicacionNombre || grupo?.ubicacionNombre || '—',
         telaNombre: docItem?.telaNombre || grupo?.telaNombre || '—',
         colorNombre: docItem?.colorNombre || grupo?.colorNombre || '—',
+        codigoColorProveedor: grupo?.codigoColorProveedor || '',
       })
     }
   }
@@ -720,6 +765,25 @@ function construirDetalleGrupoModal(
     costoFinalTotal: redondearMax5(rollos.reduce((a, b) => a + b.costoFinal, 0)),
     rollos,
   }
+}
+
+function ColorConCodigoDebajo({ nombre, codigo, hex }) {
+  return (
+    <span className="stk-color-celda">
+      <span className="stk-color-linea">
+        <span
+          className="color-dot"
+          style={{
+            background: hex || 'transparent',
+            flexShrink: 0,
+          }}
+          aria-hidden="true"
+        />
+        <span>{nombre || '—'}</span>
+      </span>
+      {codigo ? <span className="stk-color-codigo">({codigo})</span> : null}
+    </span>
+  )
 }
 
 function ModalRecorridoRollo({ rollo, grupo, onClose }) {
@@ -750,6 +814,9 @@ function ModalRecorridoRollo({ rollo, grupo, onClose }) {
               {rollo.ubicacionActual || grupo?.ubicacionNombre || '—'} ·{' '}
               {rollo.telaNombre || grupo?.telaNombre || 'Tela'} ·{' '}
               {rollo.colorNombre || grupo?.colorNombre || 'Color'}
+              {rollo.codigoColorProveedor || grupo?.codigoColorProveedor
+                ? ` (${rollo.codigoColorProveedor || grupo?.codigoColorProveedor})`
+                : ''}
             </div>
             <div className="stk-modal-sub">
               Encargado actual (recepción): <strong>{rollo.responsable}</strong> · Ingreso:{' '}
@@ -839,6 +906,7 @@ function ModalDetalleRollos({ detalle, grupo, onClose }) {
               <div className="stk-modal-sub">
                 {grupo?.ubicacionNombre || '—'} · {grupo?.telaNombre || 'Tela'} ·{' '}
                 {grupo?.colorNombre || 'Color'}
+                {grupo?.codigoColorProveedor ? ` (${grupo.codigoColorProveedor})` : ''}
               </div>
               {grupo?.origenesTexto ? (
                 <div className="stk-modal-sub">Origen: {grupo.origenesTexto}</div>
@@ -860,6 +928,7 @@ function ModalDetalleRollos({ detalle, grupo, onClose }) {
                 <table className="table stk-detalle-table" aria-label="Tabla de detalle de rollos">
                   <thead>
                     <tr>
+                      <th>Código tienda</th>
                       <th>Rollo / Referencia</th>
                       <th>Tipo</th>
                       <th>Metraje</th>
@@ -874,7 +943,14 @@ function ModalDetalleRollos({ detalle, grupo, onClose }) {
                   </thead>
                   <tbody>
                     {detalle.rollos.map((rl) => (
-                      <tr key={rl.id || rl.indice}>
+                      <tr key={rl.id || rl.indice} className={rl.codigoTienda ? '' : 'rollo-sin-codigo'}>
+                        <td>
+                          {rl.codigoTienda ? (
+                            <span className="chip">{rl.codigoTienda}</span>
+                          ) : (
+                            <span className="cell-sub">Sin código</span>
+                          )}
+                        </td>
                         <td>
                           <div className="cell-main">{rl.etiqueta}</div>
                           {rl.referencia ? <div className="cell-sub">{rl.referencia}</div> : null}
@@ -925,9 +1001,10 @@ function ModalDetalleRollos({ detalle, grupo, onClose }) {
 
             <div className="stk-modal-mobile-cards">
               {detalle.rollos.map((rl) => (
-                <div key={rl.id || rl.indice} className="stk-rollo-item">
+                <div key={rl.id || rl.indice} className={`stk-rollo-item ${rl.codigoTienda ? '' : 'rollo-sin-codigo'}`}>
                   <div className="stk-rollo-item-top">
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      {rl.codigoTienda ? <span className="chip">{rl.codigoTienda}</span> : null}
                       <strong>{rl.etiqueta}</strong>
                       <span
                         className={`badge ${
@@ -1239,6 +1316,74 @@ function StockResponsivoStyles() {
     <style>{`
       .stk-desktop-only { display: block; }
       .stk-mobile-only { display: none; }
+
+      .stk-row-sin-prefijo td {
+        background: #fef2f2 !important;
+      }
+      .stk-row-sin-prefijo:hover td {
+        background: #fee2e2 !important;
+      }
+      .stk-mini-card.stk-card-sin-prefijo {
+        background: #fef2f2;
+        border-color: #fca5a5;
+      }
+      .stk-sin-prefijo-aviso {
+        font-size: 0.78rem;
+        font-weight: 700;
+        color: #b91c1c;
+        line-height: 1.25;
+      }
+
+      .stk-btn-prefijos {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 5px 10px;
+        border-radius: 8px;
+        font-size: 0.78rem;
+        font-weight: 700;
+        cursor: pointer;
+        font-family: inherit;
+        white-space: nowrap;
+        transition: background-color 0.14s ease, transform 0.12s ease;
+      }
+      .stk-btn-prefijos.is-ok {
+        border: 1px solid #0284c7;
+        background: #e0f2fe;
+        color: #0369a1;
+      }
+      .stk-btn-prefijos.is-ok:hover {
+        background: #bae6fd;
+        transform: translateY(-1px);
+      }
+      .stk-btn-prefijos.is-alerta {
+        border: 1px solid #dc2626;
+        background: #fee2e2;
+        color: #b91c1c;
+      }
+      .stk-btn-prefijos.is-alerta:hover {
+        background: #fecaca;
+        transform: translateY(-1px);
+      }
+
+      .stk-color-celda {
+        display: inline-flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 2px;
+        line-height: 1.25;
+      }
+      .stk-color-linea {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .stk-color-codigo {
+        padding-left: 16px;
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: var(--text-muted, #64748b);
+      }
 
       .stk-btn-detalle {
         display: inline-flex;
@@ -1686,6 +1831,7 @@ export default function StockScreen() {
   const [data, setData] = useState(null)
   const [detalleModal, setDetalleModal] = useState(null)
   const [abrirModalGrupo, setAbrirModalGrupo] = useState(null)
+  const [prefijosModal, setPrefijosModal] = useState(null)
 
   const canView = can(MODULE_KEY, 'view')
 
@@ -1725,6 +1871,19 @@ export default function StockScreen() {
         data?.traspasos || [],
         data?.todosStockDocs || []
       ),
+    })
+  }
+
+  const abrirPonerPrefijos = (grupo) => {
+    const tipoTela = buscarPorId(data?.telas || [], grupo?.telaId)
+    const color = buscarPorId(data?.colores || [], grupo?.colorId)
+    setPrefijosModal({
+      grupo: {
+        ...grupo,
+        colorHex: color?.hex || grupo?.colorHex || '#cbd5e1',
+        codigoColorProveedor: grupo?.codigoColorProveedor || '',
+      },
+      tipoTela,
     })
   }
 
@@ -1774,6 +1933,7 @@ export default function StockScreen() {
       telaNombre: grupo.telaNombre,
       colorId: grupo.colorId,
       colorNombre: grupo.colorNombre,
+      codigoColorProveedor: grupo.codigoColorProveedor || '',
       metraje: rollosCerradosLista[0]?.metraje || 50,
       rollosCerradosCount: grupo.rollosCerradosCount,
       rollosCerrados: rollosCerradosLista,
@@ -1821,6 +1981,7 @@ export default function StockScreen() {
         sucursales,
         traspasos,
         inventarioSucursalDocs,
+        provTelaColorDocs,
       ] = await Promise.all([
         listarTextil(envId, TEXTIL_COLS.stock, companyId),
         listarTextil(envId, TEXTIL_COLS.proveedores, companyId),
@@ -1831,6 +1992,7 @@ export default function StockScreen() {
         cargarSucursalesActivas(envId, companyId),
         cargarTraspasosEmpresa(envId, companyId),
         listarInventarioSucursal(envId, companyId, branchId).catch(() => []),
+        listarTextil(envId, TEXTIL_COLS.provTelaColor, companyId).catch(() => []),
       ])
 
       const todosStockDocs = (stockDocs || [])
@@ -1850,7 +2012,8 @@ export default function StockScreen() {
         sucursales,
         branchId,
         branchName,
-        inventarioSucursalDocs
+        inventarioSucursalDocs,
+        provTelaColorDocs
       )
 
       setData({
@@ -1863,6 +2026,7 @@ export default function StockScreen() {
         sucursales,
         traspasos,
         todosStockDocs,
+        provTelaColor: provTelaColorDocs,
       })
     } catch {
       setData({
@@ -1875,6 +2039,7 @@ export default function StockScreen() {
         sucursales: [],
         traspasos: [],
         todosStockDocs: [],
+        provTelaColor: [],
       })
       toast.error('No se pudo cargar el stock actual de la sucursal.')
     }
@@ -1961,15 +2126,22 @@ export default function StockScreen() {
     }
 
     if (q) {
-      list = list.filter((g) =>
-        [
+      list = list.filter((g) => {
+        const camposGrupo = [
           g.ubicacionNombre,
           g.proveedorNombre,
           g.telaNombre,
           g.colorNombre,
+          g.codigoColorProveedor,
           g.origenesTexto,
         ].some((v) => String(v || '').toLowerCase().includes(q))
-      )
+        if (camposGrupo) return true
+        return (g.documentos || []).some((d) =>
+          String(d?.codigoTienda || '')
+            .toLowerCase()
+            .includes(q)
+        )
+      })
     }
 
     if (presupuestoFilter === 'none') {
@@ -2155,6 +2327,22 @@ export default function StockScreen() {
         />
       ) : null}
 
+      {prefijosModal ? (
+        <PonerPrefijosModal
+          open
+          envId={envId}
+          companyId={companyId}
+          grupo={prefijosModal.grupo}
+          tipoTela={prefijosModal.tipoTela}
+          actor={actor}
+          onClose={() => setPrefijosModal(null)}
+          onDone={() => {
+            setPrefijosModal(null)
+            load()
+          }}
+        />
+      ) : null}
+
       <PageHeader
         icon="warehouse"
         title={`Stock actual · ${branchName}`}
@@ -2200,7 +2388,7 @@ export default function StockScreen() {
           </span>
           <input
             className="input"
-            placeholder="Buscar por proveedor, tela o color…"
+            placeholder="Buscar por proveedor, tela, color o código…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             aria-label="Buscar en stock actual"
@@ -2323,8 +2511,13 @@ export default function StockScreen() {
               ) : (
                 filtered.map((g) => {
                   const color = buscarPorId(data.colores, g.colorId)
+                  const sinPrefijoCount = Number(g.rollosSinPrefijoCount) || 0
+                  const tieneSinPrefijo = sinPrefijoCount > 0
                   return (
-                    <tr key={g.id}>
+                    <tr
+                      key={g.id}
+                      className={tieneSinPrefijo ? 'stk-row-sin-prefijo' : undefined}
+                    >
                       <td>
                         <span className="cell-main">
                           <Icon
@@ -2340,17 +2533,11 @@ export default function StockScreen() {
                         <div className="cell-sub">{g.proveedorNombre || '—'}</div>
                       </td>
                       <td>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                          <span
-                            className="color-dot"
-                            style={{
-                              background: color?.hex || g.colorHex || 'transparent',
-                              flexShrink: 0,
-                            }}
-                            aria-hidden="true"
-                          />
-                          <span>{g.colorNombre || '—'}</span>
-                        </span>
+                        <ColorConCodigoDebajo
+                          nombre={g.colorNombre}
+                          codigo={g.codigoColorProveedor}
+                          hex={color?.hex || g.colorHex || 'transparent'}
+                        />
                       </td>
                       <td>
                         <div className="stk-rollos-resumen">
@@ -2366,10 +2553,26 @@ export default function StockScreen() {
                                 : ''}
                             </span>
                           </div>
+                          {tieneSinPrefijo ? (
+                            <span className="stk-sin-prefijo-aviso">
+                              {sinPrefijoCount} rollo(s) sin prefijo
+                            </span>
+                          ) : null}
                         </div>
                       </td>
                       <td>
                         <div className="stk-acciones-celda">
+                          {g.rollosCerradosCount > 0 ? (
+                            <button
+                              type="button"
+                              className={`stk-btn-prefijos ${tieneSinPrefijo ? 'is-alerta' : 'is-ok'}`}
+                              onClick={() => abrirPonerPrefijos(g)}
+                              title="Asignar / corregir códigos únicos de tienda de los rollos"
+                            >
+                              <Icon name="tag" size={13} />
+                              <span>Poner prefijos</span>
+                            </button>
+                          ) : null}
                           {g.rollosCerradosCount > 0 ? (
                             <button
                               type="button"
@@ -2420,14 +2623,30 @@ export default function StockScreen() {
         ) : (
           filtered.map((g) => {
             const color = buscarPorId(data.colores, g.colorId)
+            const sinPrefijoCount = Number(g.rollosSinPrefijoCount) || 0
+            const tieneSinPrefijo = sinPrefijoCount > 0
             return (
-              <div key={g.id} className="stk-mini-card">
+              <div
+                key={g.id}
+                className={`stk-mini-card${tieneSinPrefijo ? ' stk-card-sin-prefijo' : ''}`}
+              >
                 <div className="stk-mini-top">
                   <span className="badge badge-soft">
                     <Icon name="store" size={12} style={{ marginRight: 3 }} />
                     {g.ubicacionNombre}
                   </span>
                   <div className="stk-acciones-celda">
+                    {g.rollosCerradosCount > 0 ? (
+                      <button
+                        type="button"
+                        className={`stk-btn-prefijos ${tieneSinPrefijo ? 'is-alerta' : 'is-ok'}`}
+                        onClick={() => abrirPonerPrefijos(g)}
+                        title="Asignar / corregir códigos únicos de tienda"
+                      >
+                        <Icon name="tag" size={13} />
+                        <span>Prefijos</span>
+                      </button>
+                    ) : null}
                     {g.rollosCerradosCount > 0 ? (
                       <button
                         type="button"
@@ -2454,24 +2673,11 @@ export default function StockScreen() {
                 </div>
 
                 <div className="stk-mini-top">
-                  <span
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      fontSize: '0.82rem',
-                    }}
-                  >
-                    <span
-                      className="color-dot"
-                      style={{
-                        background: color?.hex || g.colorHex || 'transparent',
-                        flexShrink: 0,
-                      }}
-                      aria-hidden="true"
-                    />
-                    <span>{g.colorNombre || '—'}</span>
-                  </span>
+                  <ColorConCodigoDebajo
+                    nombre={g.colorNombre}
+                    codigo={g.codigoColorProveedor}
+                    hex={color?.hex || g.colorHex || 'transparent'}
+                  />
                   <strong style={{ fontSize: '0.82rem' }}>{g.totalRollos} rollo(s)</strong>
                 </div>
 
@@ -2484,6 +2690,12 @@ export default function StockScreen() {
                       : ''}
                   </span>
                 </div>
+
+                {tieneSinPrefijo ? (
+                  <span className="stk-sin-prefijo-aviso">
+                    {sinPrefijoCount} rollo(s) sin prefijo
+                  </span>
+                ) : null}
               </div>
             )
           })

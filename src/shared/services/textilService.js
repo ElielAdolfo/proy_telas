@@ -20,6 +20,13 @@
 // ============================================================================
 
 import {
+  doc,
+  getDoc,
+  runTransaction,
+  serverTimestamp,
+} from 'firebase/firestore'
+import { getDbInstance } from '../../config/firebase'
+import {
   listAll,
   listWhere,
   getById,
@@ -313,6 +320,336 @@ export async function siguienteCodigoPresupuesto(envId, companyId, anio) {
     .map((m) => Number(m[2]))
   const sig = (usados.length ? Math.max(...usados) : 0) + 1
   return `PRES-${year}-${String(sig).padStart(3, '0')}`
+}
+
+// ---------------------------------------------------------------------------
+// CÓDIGOS ÚNICOS DE TIENDA (prefijo por tipo de tela + correlativo global)
+// ---------------------------------------------------------------------------
+// Reglas confirmadas con el usuario:
+//  - El prefijo es OPCIONAL por tipo de tela: 1-3 letras A-Z, se guarda
+//    en mayúsculas y NO puede repetirse entre tipos de tela ACTIVOS de
+//    la misma empresa.
+//  - El correlativo del código (T1, T2, T3...) es GLOBAL a todo el
+//    sistema: no se reinicia por empresa ni por tipo de tela, y no se
+//    reutilizan números (siguiente = máximo usado + 1).
+//  - Un código de tienda completo (ej. T4) NO puede repetirse en la
+//    empresa (y por el correlativo global, tampoco en el sistema).
+//  - El código vive en el documento del rollo en `textil_stock` como
+//    { codigoTienda: 'T4', codigoTiendaNumero: 4 }.
+// ---------------------------------------------------------------------------
+
+/** Normaliza un prefijo: solo A-Z, sin acentos, mayúsculas, máx. 3 letras. */
+export function normalizarPrefijoTela(raw) {
+  const limpio = String(raw ?? '')
+    .trim()
+    .toUpperCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Z]/g, '')
+  return limpio.slice(0, 3)
+}
+
+/**
+ * Valida formato + unicidad del prefijo entre los tipos de tela activos
+ * de la empresa. Devuelve { ok, prefijo, error, choque }.
+ */
+export async function validarPrefijoTela(envId, companyId, prefijoRaw, tipoIdExcluir = null) {
+  const prefijo = normalizarPrefijoTela(prefijoRaw)
+  if (!prefijo) return { ok: true, prefijo: '', error: null, choque: null }
+
+  const tipos = await listarTextil(envId, TEXTIL_COLS.tiposTela, companyId)
+  const choque = tipos.find(
+    (t) =>
+      normalizarPrefijoTela(t?.prefijo) === prefijo &&
+      String(t?.id ?? '') !== String(tipoIdExcluir ?? '')
+  )
+  if (choque) {
+    return {
+      ok: false,
+      prefijo,
+      choque,
+      error: `El prefijo "${prefijo}" ya lo usa el tipo de tela "${choque.nombre}" (${choque.codigo}). Elija otro prefijo.`,
+    }
+  }
+  return { ok: true, prefijo, error: null, choque: null }
+}
+
+/** Busca el tipo de tela ACTIVO que tiene ese prefijo (para bloquear en POS). */
+export function tipoConPrefijo(tipos = [], prefijoRaw) {
+  const prefijo = normalizarPrefijoTela(prefijoRaw)
+  if (!prefijo) return null
+  return (
+    tipos.find(
+      (t) => t && t.enabled !== false && !t.deleted && normalizarPrefijoTela(t.prefijo) === prefijo
+    ) || null
+  )
+}
+
+/**
+ * Mapa de números de código de tienda YA USADOS en todo el sistema
+ * (numero -> { codigo, telaNombre, docId }). Se pueden excluir docIds
+ * (los rollos que se están reeditando en el mismo guardado).
+ */
+export async function numerosUsadosCodigoTienda(envId, excluirDocIds = []) {
+  const docs = await listAll(envId, TEXTIL_COLS.stock)
+  const excl = new Set((excluirDocIds || []).map(String))
+  const mapa = new Map()
+  for (const d of docs || []) {
+    if (!d || d.deleted) continue
+    const n = Number(d?.codigoTiendaNumero)
+    if (!Number.isFinite(n) || n <= 0) continue
+    if (excl.has(String(d.id))) continue
+    mapa.set(n, {
+      codigo: d?.codigoTienda || '',
+      telaNombre: d?.telaNombre || '',
+      docId: String(d.id),
+    })
+  }
+  return mapa
+}
+
+/** Número máximo de código de tienda usado en todo el sistema (0 si ninguno). */
+export async function maxNumeroCodigoTienda(envId) {
+  const mapa = await numerosUsadosCodigoTienda(envId)
+  let max = 0
+  for (const n of mapa.keys()) {
+    if (n > max) max = n
+  }
+  return max
+}
+
+/** Siguiente número sugerido por el correlativo global (máximo usado + 1). */
+export async function siguienteNumeroCodigoTienda(envId) {
+  return (await maxNumeroCodigoTienda(envId)) + 1
+}
+
+/**
+ * Analiza un número manual contra los usados en el sistema.
+ * Devuelve { ok, salto, faltantes, existente }:
+ *  - ok: false si el número ya está ocupado (no se puede guardar).
+ *  - salto: true si se saltaron números (el más alto usado + 1 < numero).
+ *  - faltantes: lista de números intermedios libres entre el máximo y el
+ *    pedido (ej. [4,5] si el máximo es 3 y se pide 6).
+ *  - existente: info del rollo que ya usa ese número (cuando ok=false).
+ */
+export function analizarNumeroCodigoTienda(numero, usadosMapa) {
+  const n = Math.floor(Number(numero) || 0)
+  if (!Number.isFinite(n) || n <= 0) {
+    return { ok: false, salto: false, faltantes: [], existente: null, error: 'Número inválido.' }
+  }
+  const maxUsado = 0
+  let max = maxUsado
+  for (const k of (usadosMapa || new Map()).keys()) {
+    if (k > max) max = k
+  }
+  const existente = (usadosMapa || new Map()).get(n) || null
+  if (existente) {
+    return {
+      ok: false,
+      salto: false,
+      faltantes: [],
+      existente,
+      error: `El número ${n} ya está ocupado por el código "${existente.codigo}" (${
+        existente.telaNombre || 'otra tela'
+      }).`,
+    }
+  }
+  const faltantes = []
+  if (max > 0 && n > max + 1) {
+    for (let i = max + 1; i < n; i += 1) {
+      if (!(usadosMapa || new Map()).has(i)) faltantes.push(i)
+    }
+  }
+  return { ok: true, salto: faltantes.length > 0, faltantes, existente: null, error: null }
+}
+
+/** Construye el objeto de código de tienda para guardar en el rollo. */
+export function construirCodigoTienda(prefijo, numero) {
+  const pref = normalizarPrefijoTela(prefijo)
+  const n = Math.floor(Number(numero) || 0)
+  if (!pref || n <= 0) return { codigoTienda: null, codigoTiendaNumero: null }
+  return { codigoTienda: `${pref}${n}`, codigoTiendaNumero: n }
+}
+
+/**
+ * Guarda (asigna / corrige / limpia) códigos de tienda de uno o más rollos
+ * dentro de una TRANSACCIÓN de Firestore, revalidando que ningún número
+ * esté ocupado por otro rollo en el momento exacto del guardado.
+ *
+ * cambios: [{ docId, prefijo, numero|null }]  (numero null = limpiar código)
+ * Devuelve { guardados: n, codigos: [...] }.
+ */
+export async function guardarCodigosTiendaTransaccion(envId, companyId, cambios = [], actor = null) {
+  if (!envId || !companyId || !Array.isArray(cambios) || cambios.length === 0) {
+    throw new Error('No hay cambios de códigos de tienda para guardar.')
+  }
+
+  // Normaliza entradas: prefijo válido + numero positivo o null
+  const norm = cambios.map((c) => {
+    const prefijo = normalizarPrefijoTela(c?.prefijo)
+    const numero = c?.numero === null || c?.numero === undefined || String(c.numero).trim() === ''
+      ? null
+      : Math.floor(Number(c.numero))
+    if (numero !== null && (!Number.isFinite(numero) || numero <= 0)) {
+      throw new Error(`Número inválido para el rollo ${c?.docId || ''}.`)
+    }
+    if (numero !== null && !prefijo) {
+      throw new Error('El tipo de tela no tiene prefijo definido. Defínalo primero en Tipos de Tela.')
+    }
+    return { docId: String(c.docId), prefijo, numero }
+  })
+
+  // Ningún número repetido dentro del mismo lote (contando limpiezas aparte)
+  const vistosEnLote = new Map()
+  for (const c of norm) {
+    if (c.numero === null) continue
+    if (vistosEnLote.has(c.numero)) {
+      throw new Error(
+        `El número ${c.numero} se asignó a dos rollos distintos en este guardado (${vistosEnLote.get(
+          c.numero
+        )} y ${c.docId}).`
+      )
+    }
+    vistosEnLote.set(c.numero, c.docId)
+  }
+
+  const db = getDbInstance(envId)
+  const resultado = await runTransaction(db, async (tx) => {
+    // 1. Lee TODOS los rollos involucrados dentro de la transacción
+    const refs = new Map()
+    const snaps = new Map()
+    for (const c of norm) {
+      if (!refs.has(c.docId)) {
+        const ref = doc(db, `environments/${envId}/${TEXTIL_COLS.stock}`, c.docId)
+        refs.set(c.docId, ref)
+      }
+    }
+    for (const [docId, ref] of refs.entries()) {
+      const snap = await tx.get(ref)
+      if (!snap.exists()) {
+        throw new Error(`El rollo ${docId} ya no existe en Stock actual.`)
+      }
+      snaps.set(docId, snap)
+    }
+
+    // 2. Reconstruye los números ocupados por OTROS rollos del sistema
+    //    (excluye los documentos de este lote: ellos mismos pueden conservar
+    //    o cambiar su número en esta misma transacción).
+    const excluir = norm.map((c) => c.docId)
+    const usados = await numerosUsadosCodigoTienda(envId, excluir)
+
+    // 3. Asigna / corrige / limpia cada código
+    const asignaciones = []
+    for (const c of norm) {
+      const snap = snaps.get(c.docId)
+      const data = snap.data() || {}
+      const codigoPrevio = data?.codigoTienda || null
+      const cantActual = Math.max(1, Number(data?.cantidadRollos) || 1)
+
+      if (c.numero === null) {
+        // LIMPIAR código (solo aplica a documentos de 1 rollo con código)
+        if (codigoPrevio && cantActual === 1) {
+          tx.update(refs.get(c.docId), {
+            codigoTienda: null,
+            codigoTiendaNumero: null,
+            codigoTiendaActualizadoEn: serverTimestamp(),
+            codigoTiendaActualizadoPor: actor?.usuarioNombre || '',
+            updatedAt: serverTimestamp(),
+          })
+          asignaciones.push({
+            docId: c.docId,
+            codigoTienda: null,
+            codigoTiendaNumero: null,
+            codigoPrevio,
+          })
+        }
+        continue
+      }
+
+      // Verifica contra números ocupados por otros rollos
+      const ocupadoPor = usados.get(c.numero)
+      if (ocupadoPor) {
+        throw new Error(
+          `El número ${c.numero} ya está ocupado por el código "${ocupadoPor.codigo}" (${
+            ocupadoPor.telaNombre || 'otra tela'
+          }). Actualice y pruebe otro número.`
+        )
+      }
+
+      const prefijoDoc = normalizarPrefijoTela(c.prefijo)
+      const codigoFinal = `${prefijoDoc}${c.numero}`
+      const ahora = serverTimestamp()
+
+      if (cantActual > 1) {
+        // LOTE de N rollos: se separa 1 rollo en un documento nuevo con el
+        // código; el lote original queda con N-1 rollos sin ese código.
+        const copia = { ...data }
+        delete copia.id
+        copia.cantidadRollos = 1
+        copia.codigoTienda = codigoFinal
+        copia.codigoTiendaNumero = c.numero
+        copia.codigoTiendaActualizadoEn = ahora
+        copia.codigoTiendaActualizadoPor = actor?.usuarioNombre || ''
+        copia.createdAt = ahora
+        copia.updatedAt = ahora
+        copia.historialTrazabilidad = [
+          ...(Array.isArray(data.historialTrazabilidad) ? data.historialTrazabilidad : []),
+          {
+            tipo: 'ROLLO_SEPARADO_CON_CODIGO',
+            fecha: hoyISO(),
+            hora: horaActual(),
+            usuarioNombre: actor?.usuarioNombre || '',
+            detalle: `Se separó 1 rollo del lote (quedan ${cantActual - 1}) y se le asignó el código de tienda ${codigoFinal}.`,
+          },
+        ]
+        const nuevoRef = doc(
+          getDbInstance(envId),
+          `environments/${envId}/${TEXTIL_COLS.stock}`
+        )
+        tx.set(nuevoRef, copia)
+        tx.update(refs.get(c.docId), {
+          cantidadRollos: cantActual - 1,
+          updatedAt: ahora,
+          historialTrazabilidad: [
+            ...(Array.isArray(data.historialTrazabilidad) ? data.historialTrazabilidad : []),
+            {
+              tipo: 'ROLLO_SEPARADO_CON_CODIGO',
+              fecha: hoyISO(),
+              hora: horaActual(),
+              usuarioNombre: actor?.usuarioNombre || '',
+              detalle: `Se separó 1 rollo del lote con el código de tienda ${codigoFinal}.`,
+            },
+          ],
+        })
+        asignaciones.push({
+          docId: c.docId,
+          nuevoDocId: nuevoRef.id,
+          codigoTienda: codigoFinal,
+          codigoTiendaNumero: c.numero,
+          codigoPrevio,
+        })
+        continue
+      }
+
+      // Documento de 1 rollo: asignación / corrección directa
+      tx.update(refs.get(c.docId), {
+        codigoTienda: codigoFinal,
+        codigoTiendaNumero: c.numero,
+        codigoTiendaActualizadoEn: ahora,
+        codigoTiendaActualizadoPor: actor?.usuarioNombre || '',
+        updatedAt: ahora,
+      })
+      asignaciones.push({
+        docId: c.docId,
+        codigoTienda: codigoFinal,
+        codigoTiendaNumero: c.numero,
+        codigoPrevio,
+      })
+    }
+    return asignaciones
+  })
+
+  return { guardados: resultado.length, codigos: resultado }
 }
 
 // ---------------------------------------------------------------------------
