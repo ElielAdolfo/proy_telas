@@ -49,6 +49,35 @@ function idCortoTx(id) {
   return `#${String(id || '').slice(0, 6)}`
 }
 
+function resolverCodigoTiendaItem(item = {}, origenDoc = {}) {
+  const codigoTiendaRaw = String(
+    item?.codigoTienda ?? origenDoc?.codigoTienda ?? ''
+  )
+    .trim()
+    .toUpperCase()
+
+  let numero =
+    item?.codigoTiendaNumero !== undefined &&
+    item?.codigoTiendaNumero !== null &&
+    String(item.codigoTiendaNumero).trim() !== ''
+      ? Number(item.codigoTiendaNumero)
+      : origenDoc?.codigoTiendaNumero !== undefined &&
+          origenDoc?.codigoTiendaNumero !== null &&
+          String(origenDoc.codigoTiendaNumero).trim() !== ''
+        ? Number(origenDoc.codigoTiendaNumero)
+        : null
+
+  if ((!Number.isFinite(numero) || numero <= 0) && codigoTiendaRaw) {
+    const m = codigoTiendaRaw.match(/(\d+)\s*$/)
+    if (m) numero = Number(m[1])
+  }
+
+  const codigoTienda = codigoTiendaRaw || null
+  const codigoTiendaNumero = Number.isFinite(numero) && numero > 0 ? Math.floor(numero) : null
+
+  return { codigoTienda, codigoTiendaNumero }
+}
+
 export function esRolloAbiertoStock(docStock = {}) {
   const estado = String(docStock?.estadoRollo || docStock?.tipoRollo || docStock?.estado || '').toUpperCase()
   if (
@@ -290,6 +319,11 @@ function validarBaseTraspaso(
   }
   return limpios.map((i) => ({
     ...i,
+    codigoTienda: i.codigoTienda ? String(i.codigoTienda).trim().toUpperCase() : null,
+    codigoTiendaNumero:
+      i.codigoTiendaNumero !== undefined && i.codigoTiendaNumero !== null
+        ? Number(i.codigoTiendaNumero) || null
+        : null,
     motivoExcepcion:
       i.tipo === 'ROLLO_ABIERTO' ? String(i.motivoExcepcion).trim() : null,
   }))
@@ -339,7 +373,9 @@ async function validarStockDisponibleEnTx(
   for (const { info, sSnap, lSnap } of lecturas) {
     const { cantidad: cantSolicitada, item } = info
     const labelRollo =
-      item.numeroRollo || `${item.telaNombre || 'Rollo'} · ${item.colorNombre || ''}`
+      item.codigoTienda ||
+      item.numeroRollo ||
+      `${item.telaNombre || 'Rollo'} · ${item.colorNombre || ''}`
 
     if (lSnap.exists()) {
       const lockData = lSnap.data() || {}
@@ -453,11 +489,6 @@ async function resolverSiguienteCorrelativoAjuste(envId, companyId, traspasosCac
   return `AJT-${nroStr}-${anio2Objetivo}`
 }
 
-/**
- * Lista documentos de `textil_stock` (Stock actual) en estado físico disponible
- * (NO bloqueados en tránsito y con `cantidadRollos > 0`), incluyendo
- * clasificación de rollo abierto vs cerrado.
- */
 export async function listarStockCentral(envId, companyId, ubicacionId = null) {
   const docs = await listAll(envId, COL_TEXTIL_STOCK)
   const target = ubicacionId ? String(ubicacionId).trim().toLowerCase() : null
@@ -729,7 +760,9 @@ async function enviarTraspasoEjecutar(envId, traspaso, actor) {
 
     for (const { stockId, item, sRef, lRef, sSnap, lSnap } of lecturas) {
       const labelRollo =
-        item.numeroRollo || `${item.telaNombre || 'Rollo'} · ${item.colorNombre || ''}`
+        item.codigoTienda ||
+        item.numeroRollo ||
+        `${item.telaNombre || 'Rollo'} · ${item.colorNombre || ''}`
 
       if (lSnap.exists()) {
         const lockData = lSnap.data() || {}
@@ -786,6 +819,7 @@ async function enviarTraspasoEjecutar(envId, traspaso, actor) {
       const historialPrevio = Array.isArray(p.sData.historialTrazabilidad)
         ? p.sData.historialTrazabilidad
         : []
+      const { codigoTienda, codigoTiendaNumero } = resolverCodigoTiendaItem(p.item, p.sData)
 
       tx.set(p.lRef, {
         companyId: tActual.companyId,
@@ -793,6 +827,8 @@ async function enviarTraspasoEjecutar(envId, traspaso, actor) {
         traspasoId: traspaso.id,
         traspasoCodigo: tActual.codigo || traspaso.codigo || '',
         codigoTrans,
+        codigoTienda,
+        codigoTiendaNumero,
         origenId: tActual.origenId || '',
         origenNombre: tActual.origenNombre || '',
         destinoId: tActual.destinoId || '',
@@ -818,6 +854,7 @@ async function enviarTraspasoEjecutar(envId, traspaso, actor) {
             traspasoId: traspaso.id,
             traspasoCodigo: tActual.codigo || traspaso.codigo || '',
             codigoTrans,
+            codigoTienda,
             cantidadMovida: p.cantEnviar,
             cantidadRestante: p.nuevaCantidad,
             origenNombre: tActual.origenNombre || '',
@@ -856,9 +893,6 @@ async function enviarTraspasoEjecutar(envId, traspaso, actor) {
     })
   })
 
-  // NOTIFICACIÓN (clase nueva notificacionesService): avisa a todos los
-  // RESPONSABLES DE SUCURSAL y ADMINISTRADORES de la empresa.
-  // Fire-and-forget: nunca interrumpe el envío del traspaso.
   try {
     notificarTraspasoEnviado(envId, { companyId: traspaso.companyId, traspaso, actor })
   } catch {
@@ -882,7 +916,6 @@ async function recibirTraspasoEjecutar(
   }
 
   const listaItems = traspaso.items || []
-  const itemsAbiertos = listaItems.filter((i) => i.tipo === 'ROLLO_ABIERTO')
 
   for (let idx = 0; idx < listaItems.length; idx += 1) {
     const item = listaItems[idx]
@@ -979,6 +1012,10 @@ async function recibirTraspasoEjecutar(
       const item = listaItems[idx]
       const stockId = String(item?.origenStockId || '').trim()
       const origenDoc = stockOrigenMap.get(stockId) || {}
+      const { codigoTienda, codigoTiendaNumero } = resolverCodigoTiendaItem(item, origenDoc)
+      const codigoColorProveedor = String(
+        item?.codigoColorProveedor ?? origenDoc?.codigoColorProveedor ?? ''
+      ).trim()
 
       if (stockId) {
         const lRef = doc(db, envPath(envId, COL_TRASPASO_LOCKS), `${tActual.companyId}__${stockId}`)
@@ -1021,6 +1058,15 @@ async function recibirTraspasoEjecutar(
 
           for (let u = 0; u < cantRecibida; u += 1) {
             const nuevoStockRef = doc(collection(db, envPath(envId, COL_TEXTIL_STOCK)))
+            const codigoUnidad =
+              cantRecibida === 1 && codigoTienda
+                ? codigoTienda
+                : u === 0 && codigoTienda && cantDeclarada === 1
+                  ? codigoTienda
+                  : null
+            const numeroUnidad =
+              codigoUnidad && codigoTiendaNumero ? codigoTiendaNumero : null
+
             tx.set(nuevoStockRef, {
               companyId: tActual.companyId,
               codigoEnvio: codigoTrans,
@@ -1056,7 +1102,10 @@ async function recibirTraspasoEjecutar(
               colorId: item.colorId ?? origenDoc.colorId ?? null,
               colorNombre: item.colorNombre || origenDoc.colorNombre || '',
               colorHex: item.colorHex || origenDoc.colorHex || '#cbd5e1',
-              numeroRollo: `R-${u + 1}`,
+              codigoColorProveedor: codigoColorProveedor || null,
+              codigoTienda: codigoUnidad,
+              codigoTiendaNumero: numeroUnidad,
+              numeroRollo: codigoUnidad || `R-${u + 1}`,
               cantidadRollos: 1,
               esRolloAbierto: false,
               estadoRollo: 'CERRADO',
@@ -1076,6 +1125,7 @@ async function recibirTraspasoEjecutar(
                 {
                   tipo: 'TRASPASO_RECIBIDO',
                   codigoTrans,
+                  codigoTienda: codigoUnidad,
                   traspasoId: traspaso.id,
                   traspasoCodigo: tActual.codigo || traspaso.codigo || '',
                   origenNombre: tActual.origenNombre || '',
@@ -1102,6 +1152,9 @@ async function recibirTraspasoEjecutar(
         recepcionCerrados.push({
           index: idx,
           codigoTrans,
+          codigoTienda,
+          codigoTiendaNumero,
+          codigoColorProveedor,
           proveedorId: item.proveedorId || '',
           proveedorNombre: item.proveedorNombre || '',
           telaId: item.telaId || '',
@@ -1132,6 +1185,8 @@ async function recibirTraspasoEjecutar(
         recepcionValidaciones.push({
           rolloAbiertoId: claveAbierto,
           origenNumeroRollo: item.origenNumeroRollo || '',
+          codigoTienda,
+          codigoTiendaNumero,
           metrajeDeclarado: declarado,
           metrajeRecibido,
           diferencia,
@@ -1176,7 +1231,10 @@ async function recibirTraspasoEjecutar(
           colorId: item.colorId ?? origenDoc.colorId ?? null,
           colorNombre: item.colorNombre || origenDoc.colorNombre || '',
           colorHex: item.colorHex || origenDoc.colorHex || '#cbd5e1',
-          numeroRollo: item.origenNumeroRollo || 'ABIERTO-1',
+          codigoColorProveedor: codigoColorProveedor || null,
+          codigoTienda,
+          codigoTiendaNumero,
+          numeroRollo: codigoTienda || item.origenNumeroRollo || 'ABIERTO-1',
           cantidadRollos: 1,
           esRolloAbierto: true,
           rolloAbierto: true,
@@ -1192,6 +1250,7 @@ async function recibirTraspasoEjecutar(
             {
               tipo: 'TRASPASO_RECIBIDO',
               codigoTrans,
+              codigoTienda,
               traspasoId: traspaso.id,
               traspasoCodigo: tActual.codigo || traspaso.codigo || '',
               origenNombre: tActual.origenNombre || '',
@@ -1281,6 +1340,8 @@ async function crearAjusteTraspasoEjecutar(
   const listaItems = traspaso.items || []
   const idx = Math.max(0, Math.min(Number(itemIndex) || 0, Math.max(0, listaItems.length - 1)))
   const item = listaItems[idx] || {}
+  const { codigoTienda, codigoTiendaNumero } = resolverCodigoTiendaItem(item, {})
+  const codigoColorProveedor = String(item?.codigoColorProveedor || '').trim()
 
   const cantidadAnterior = Number(item.cantidadRollos) || 0
   const cantidadNueva =
@@ -1340,6 +1401,8 @@ async function crearAjusteTraspasoEjecutar(
         const codigoTrans = formatearCodigoTransStock(actual.codigo || traspaso.codigo, traspaso.id)
         for (let u = 0; u < dDestino; u += 1) {
           const destStockRef = doc(collection(db, envPath(envId, COL_TEXTIL_STOCK)))
+          const codUnidad = dDestino === 1 && codigoTienda ? codigoTienda : null
+          const numUnidad = codUnidad && codigoTiendaNumero ? codigoTiendaNumero : null
           tx.set(destStockRef, {
             companyId: actual.companyId,
             codigoEnvio: codigoTrans,
@@ -1367,7 +1430,10 @@ async function crearAjusteTraspasoEjecutar(
             colorId: item.colorId ?? null,
             colorNombre: item.colorNombre || '',
             colorHex: item.colorHex || '#cbd5e1',
-            numeroRollo: `AJT-${u + 1}`,
+            codigoColorProveedor: codigoColorProveedor || null,
+            codigoTienda: codUnidad,
+            codigoTiendaNumero: numUnidad,
+            numeroRollo: codUnidad || `AJT-${u + 1}`,
             cantidadRollos: 1,
             metrajePorRollo,
             bloqueadoEnTransito: false,
@@ -1398,6 +1464,7 @@ async function crearAjusteTraspasoEjecutar(
       telaNombre: item.telaNombre || '',
       colorNombre: item.colorNombre || '',
       proveedorNombre: item.proveedorNombre || '',
+      codigoTienda,
       cantidadAnterior,
       cantidadNueva,
       deltaRollos,
@@ -1505,6 +1572,7 @@ async function devolverTraspasoEnTransitoEjecutar(envId, traspaso, motivo, actor
               tipo: 'TRASPASO_DEVUELTO',
               traspasoId: traspaso.id,
               traspasoCodigo: actual.codigo || traspaso.codigo || '',
+              codigoTienda: item?.codigoTienda || sData?.codigoTienda || null,
               cantidadDevuelta,
               motivo: motivoLimpio,
               usuarioNombre: quienTexto,
@@ -1548,17 +1616,6 @@ async function devolverTraspasoEnTransitoEjecutar(envId, traspaso, motivo, actor
 
 export const rechazarTraspaso = devolverTraspasoEnTransito
 
-// ============================================================================
-// RESPALDO OFFLINE — CLASE NUEVA AQUÍ (conecta con sistemaOfflineService)
-// ============================================================================
-// Las 7 operaciones de traspasos usan TRANSACTIONS de Firestore, que no
-// funcionan sin internet. Las funciones públicas de abajo conservan EXACTA-
-// MENTE la misma firma de siempre; solo cambian: con conexión ejecutan el
-// código original (sin cambios), y sin conexión (o si falla por red) guardan
-// la operación en la cola local del equipo y avisan al usuario. Al reconectar
-// se envían automáticamente en orden (sincronizarOperacionesPendientes).
-// ============================================================================
-
 export async function crearTraspaso(envId, p) {
   const res = await ejecutarOEncolar(envId, 'traspasos.crearTraspaso', [envId, p], {
     etiqueta: 'El traspaso',
@@ -1593,12 +1650,7 @@ export async function enviarTraspaso(envId, traspaso, actor) {
   return res.resultado
 }
 
-export async function recibirTraspaso(
-  envId,
-  traspaso,
-  opciones,
-  actor
-) {
+export async function recibirTraspaso(envId, traspaso, opciones, actor) {
   const res = await ejecutarOEncolar(
     envId,
     'traspasos.recibirTraspaso',
@@ -1608,12 +1660,7 @@ export async function recibirTraspaso(
   return res.resultado
 }
 
-export async function crearAjusteTraspaso(
-  envId,
-  traspaso,
-  opciones,
-  actor
-) {
+export async function crearAjusteTraspaso(envId, traspaso, opciones, actor) {
   const res = await ejecutarOEncolar(
     envId,
     'traspasos.crearAjusteTraspaso',
@@ -1633,7 +1680,6 @@ export async function devolverTraspasoEnTransito(envId, traspaso, motivo, actor)
   return res.resultado
 }
 
-// Registro de las funciones re-ejecutables para la sincronización automática
 registrarAccionOffline('traspasos.crearTraspaso', crearTraspasoEjecutar)
 registrarAccionOffline('traspasos.actualizarTraspaso', actualizarTraspasoEjecutar)
 registrarAccionOffline('traspasos.eliminarTraspaso', eliminarTraspasoEjecutar)

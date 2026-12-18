@@ -9,6 +9,8 @@
 //  - Cada prefijo lleva su propio correlativo de 1 a N (P1, P2..., R1, R2...,
 //    M1, M2...): Autocompletar sugiere máximo usado de ESE prefijo + 1.
 //  - Un código ya ocupado por otro rollo del mismo prefijo NO se puede usar.
+//  - Si el rollo viene de un traspaso (mismo origenTraspasoId / traspasoId /
+//    codigoTrans / docId de la cadena), NO se bloquea como duplicado externo.
 //  - Si el número salta (ej. máximo 3 y se teclea 6, o vacío y se teclea 3)
 //    se avisa y se ofrece [Aceptar N] o [Usar siguiente].
 //  - Completar un hueco histórico libre NO genera advertencia.
@@ -71,8 +73,25 @@ function colorTextoLegibleParaFondo(hexRaw) {
   return lum > 0.24 ? '#0f172a' : '#ffffff'
 }
 
+function recolectarClavesTraspasoDoc(doc = {}) {
+  const claves = new Set()
+  const add = (val) => {
+    if (val === null || val === undefined) return
+    const s = String(val).trim()
+    if (s) claves.add(s)
+  }
+  add(doc.id)
+  add(doc.docId)
+  add(doc.origenTraspasoId)
+  add(doc.traspasoId)
+  add(doc.pedidoId)
+  add(doc.codigoTrans)
+  add(doc.codigoEnvio)
+  return claves
+}
+
 /**
- * arma la lista de filas del modal a partir de los documentos del grupo.
+ * Arma la lista de filas del modal a partir de los documentos del grupo.
  * Cada documento con cantidadRollos === 1 es una fila (un rollo real).
  * Un documento con cantidadRollos > 1 es un lote: al asignarle código, la
  * transacción separa 1 rollo del lote y a ese rollo individual se le asigna
@@ -102,6 +121,7 @@ export function construirFilasCodigos(grupo) {
       numeroInicial: !esLote ? String(doc.codigoTiendaNumero ?? '') : '',
       fechaIngreso: doc.fechaIngreso || '',
       referencia: doc.pedidoCodigo || doc.presupuestoCodigo || doc.codigoEnvio || '',
+      clavesTraspaso: recolectarClavesTraspasoDoc(doc),
     })
   }
   return filas
@@ -151,25 +171,45 @@ export function PonerPrefijosModal({ open, envId, companyId, grupo, tipoTela, ac
     }
   }, [open, envId, grupo, prefijoTela])
 
-  const docIdsDelGrupo = useMemo(
-    () => new Set((grupo?.documentos || []).map((d) => String(d.id))),
-    [grupo]
-  )
+  const { docIdsDelGrupo, clavesTraspasoGrupo } = useMemo(() => {
+    const ids = new Set()
+    const claves = new Set()
+    for (const d of grupo?.documentos || []) {
+      if (d?.id !== undefined && d?.id !== null) ids.add(String(d.id))
+      for (const k of recolectarClavesTraspasoDoc(d)) claves.add(k)
+    }
+    return { docIdsDelGrupo: ids, clavesTraspasoGrupo: claves }
+  }, [grupo])
 
-  // Números ocupados por OTROS rollos del mismo prefijo (fuera de este grupo)
+  // Números ocupados por OTROS rollos del mismo prefijo (excluyendo el grupo
+  // y cualquier documento que pertenezca a la misma cadena de traspaso)
   const usadosExternos = useMemo(() => {
     const mapa = new Map()
     for (const [n, info] of usados.entries()) {
-      if (!docIdsDelGrupo.has(String(info.docId))) mapa.set(n, info)
+      if (!info) continue
+      const infoDocId = String(info.docId ?? '')
+      if (docIdsDelGrupo.has(infoDocId)) continue
+
+      const clavesInfo = recolectarClavesTraspasoDoc(info)
+      let esMismoRolloPorTraspaso = false
+      for (const k of clavesInfo) {
+        if (clavesTraspasoGrupo.has(k)) {
+          esMismoRolloPorTraspaso = true
+          break
+        }
+      }
+      if (esMismoRolloPorTraspaso) continue
+
+      mapa.set(n, info)
     }
     return mapa
-  }, [usados, docIdsDelGrupo])
+  }, [usados, docIdsDelGrupo, clavesTraspasoGrupo])
 
   const siguienteNumero = useMemo(() => {
     let max = 0
-    for (const n of usados.keys()) if (n > max) max = n
+    for (const n of usadosExternos.keys()) if (n > max) max = n
     return max + 1
-  }, [usados])
+  }, [usadosExternos])
 
   // Duplicados dentro del modal (dos filas con el mismo número)
   const duplicadosEnModal = useMemo(() => {
@@ -184,6 +224,17 @@ export function PonerPrefijosModal({ open, envId, companyId, grupo, tipoTela, ac
   // Análisis por fila: ocupado / salto / ok
   const analisisPorFila = useMemo(() => {
     const resultado = new Map()
+
+    // Mapa base con los números ya asignados en filas del modal para no reportar
+    // falsos saltos entre filas consecutivas de la misma tanda.
+    const mapaConFilas = new Map(usadosExternos)
+    for (const f of filas) {
+      const n = Math.floor(Number(f.numeroInicial) || 0)
+      if (n > 0 && !mapaConFilas.has(n)) {
+        mapaConFilas.set(n, { docId: f.docId, codigo: `${prefijoTela}${n}` })
+      }
+    }
+
     for (const f of filas) {
       const n = Math.floor(Number(f.numeroInicial) || 0)
       if (!n || n <= 0) {
@@ -199,15 +250,35 @@ export function PonerPrefijosModal({ open, envId, companyId, grupo, tipoTela, ac
       }
       const externo = usadosExternos.get(n)
       if (externo && String(externo.docId) !== f.docId) {
-        resultado.set(f.docId, {
-          estado: 'error',
-          mensaje: `El código ${prefijoTela}${n} ya está ocupado por "${externo.codigo}" (${
-            externo.telaNombre || 'otra tela'
-          }).`,
-        })
-        continue
+        const clavesExterno = recolectarClavesTraspasoDoc(externo)
+        const mismaCadena =
+          [...(f.clavesTraspaso || [])].some((k) => clavesExterno.has(k)) ||
+          (f.codigoActual &&
+            externo.codigo &&
+            String(f.codigoActual).trim().toUpperCase() ===
+              String(externo.codigo).trim().toUpperCase() &&
+            grupo?.telaNombre &&
+            externo.telaNombre &&
+            String(grupo.telaNombre).trim().toLowerCase() ===
+              String(externo.telaNombre).trim().toLowerCase())
+
+        if (!mismaCadena) {
+          resultado.set(f.docId, {
+            estado: 'error',
+            mensaje: `El código ${prefijoTela}${n} ya está ocupado por "${externo.codigo}" (${
+              externo.telaNombre || 'otra tela'
+            }).`,
+          })
+          continue
+        }
       }
-      const an = analizarNumeroCodigoTienda(n, usadosExternos)
+
+      const mapaParaFila = new Map(mapaConFilas)
+      if (mapaParaFila.get(n)?.docId === f.docId) {
+        mapaParaFila.delete(n)
+      }
+
+      const an = analizarNumeroCodigoTienda(n, mapaParaFila)
       if (an.salto) {
         resultado.set(f.docId, {
           estado: 'salto',
@@ -219,7 +290,7 @@ export function PonerPrefijosModal({ open, envId, companyId, grupo, tipoTela, ac
       resultado.set(f.docId, { estado: 'ok' })
     }
     return resultado
-  }, [filas, duplicadosEnModal, usadosExternos, prefijoTela])
+  }, [filas, duplicadosEnModal, usadosExternos, prefijoTela, grupo?.telaNombre])
 
   const hayErrores = [...analisisPorFila.values()].some((a) => a.estado === 'error')
   const haySaltosSinAceptar = filas.some(
@@ -238,7 +309,7 @@ export function PonerPrefijosModal({ open, envId, companyId, grupo, tipoTela, ac
     if (errorGeneral) setErrorGeneral('')
   }
 
-  // AUTOCOMPLETAR: sugiere el siguiente número libre para ESTE prefijo
+  // AUTOCOMPLETAR: asigna correlativos consecutivos (7, 8, 9...) evitando ocupados
   const autocompletar = () => {
     if (!prefijoTela) {
       setErrorGeneral(
@@ -247,18 +318,35 @@ export function PonerPrefijosModal({ open, envId, companyId, grupo, tipoTela, ac
       return
     }
     setErrorGeneral('')
-    let contador = siguienteNumero
+
+    const ocupados = new Set(usadosExternos.keys())
+    for (const f of filas) {
+      const n = Math.floor(Number(f.numeroInicial) || 0)
+      if (n > 0) ocupados.add(n)
+    }
+
+    let contador = Math.max(1, siguienteNumero)
+    const primerAsignadoRef = { value: null }
+
     setFilas((prev) =>
       prev.map((f) => {
         const actual = Math.floor(Number(f.numeroInicial) || 0)
         if (actual > 0) return f
+
+        while (ocupados.has(contador)) {
+          contador += 1
+        }
         const asignado = contador
+        ocupados.add(asignado)
+        if (primerAsignadoRef.value === null) primerAsignadoRef.value = asignado
         contador += 1
         return { ...f, numeroInicial: String(asignado) }
       })
     )
+
     setSaltosAceptados(new Set())
-    toast.success(`Sugerido: ${prefijoTela}${siguienteNumero} en adelante (prefijo ${prefijoTela}).`)
+    const inicio = primerAsignadoRef.value ?? siguienteNumero
+    toast.success(`Sugerido: ${prefijoTela}${inicio} en adelante (prefijo ${prefijoTela}).`)
   }
 
   // VERIFICAR: revisa todas las filas y avisa saltos / ocupados
@@ -320,7 +408,6 @@ export function PonerPrefijosModal({ open, envId, companyId, grupo, tipoTela, ac
       .filter((c) => {
         const f = filas.find((x) => x.docId === c.docId)
         if (!f) return false
-        // Solo guarda filas cuyo código cambió respecto a lo cargado
         if (c.numero === null) return Boolean(f.codigoActual)
         return String(f.numeroActual ?? '') !== String(c.numero) || f.esLote
       })
@@ -334,7 +421,6 @@ export function PonerPrefijosModal({ open, envId, companyId, grupo, tipoTela, ac
     try {
       const res = await guardarCodigosTiendaTransaccion(envId, companyId, cambios, actor)
 
-      // Auditoría por rollo tocado
       for (const c of res.codigos || []) {
         const fila = filas.find((f) => f.docId === c.docId)
         const operacion = c.codigoTienda

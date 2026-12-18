@@ -395,13 +395,20 @@ export function tipoConPrefijo(tipos = [], prefijoRaw) {
  * comparten ese prefijo, permitiendo que cada prefijo lleve su propia serie 1..N.
  * Devuelve Map<numero, { codigo, prefijo, telaNombre, docId }>.
  */
-export async function numerosUsadosCodigoTienda(envId, excluirDocIds = [], prefijoFiltro = null) {
+export async function numerosUsadosCodigoTienda(
+  envId,
+  excluirDocIds = [],
+  prefijoFiltro = null,
+  companyId = null
+) {
   const docs = await listAll(envId, TEXTIL_COLS.stock)
   const excl = new Set((excluirDocIds || []).map(String))
   const prefBuscado = prefijoFiltro ? normalizarPrefijoTela(prefijoFiltro) : ''
+  const companyBuscada = companyId ? String(companyId) : ''
   const mapa = new Map()
   for (const d of docs || []) {
     if (!d || d.deleted) continue
+    if (companyBuscada && String(d?.companyId ?? '') !== companyBuscada) continue
     const n = Number(d?.codigoTiendaNumero)
     if (!Number.isFinite(n) || n <= 0) continue
     if (excl.has(String(d.id))) continue
@@ -417,9 +424,8 @@ export async function numerosUsadosCodigoTienda(envId, excluirDocIds = [], prefi
   return mapa
 }
 
-/** Número máximo de código de tienda usado para un prefijo (0 si ninguno). */
-export async function maxNumeroCodigoTienda(envId, prefijoFiltro = null) {
-  const mapa = await numerosUsadosCodigoTienda(envId, [], prefijoFiltro)
+export async function maxNumeroCodigoTienda(envId, prefijoFiltro = null, companyId = null) {
+  const mapa = await numerosUsadosCodigoTienda(envId, [], prefijoFiltro, companyId)
   let max = 0
   for (const n of mapa.keys()) {
     if (n > max) max = n
@@ -427,9 +433,8 @@ export async function maxNumeroCodigoTienda(envId, prefijoFiltro = null) {
   return max
 }
 
-/** Siguiente número sugerido para el prefijo (máximo usado de ese prefijo + 1). */
-export async function siguienteNumeroCodigoTienda(envId, prefijoFiltro = null) {
-  return (await maxNumeroCodigoTienda(envId, prefijoFiltro)) + 1
+export async function siguienteNumeroCodigoTienda(envId, prefijoFiltro = null, companyId = null) {
+  return (await maxNumeroCodigoTienda(envId, prefijoFiltro, companyId)) + 1
 }
 
 /**
@@ -457,9 +462,8 @@ export function analizarNumeroCodigoTienda(numero, usadosMapa) {
       salto: false,
       faltantes: [],
       existente,
-      error: `El número ${n} ya está ocupado por el código "${existente.codigo}" (${
-        existente.telaNombre || 'otra tela'
-      }).`,
+      error: `El número ${n} ya está ocupado por el código "${existente.codigo}" (${existente.telaNombre || 'otra tela'
+        }).`,
     }
   }
   const faltantes = []
@@ -496,24 +500,38 @@ export async function guardarCodigosTiendaTransaccion(envId, companyId, cambios 
     throw new Error('No hay cambios de códigos de tienda para guardar.')
   }
 
+  const companyBuscada = String(companyId)
+
   // Normaliza entradas: prefijo válido + numero positivo o null
   const norm = cambios.map((c) => {
+    const docId = String(c?.docId ?? '').trim()
+    if (!docId) {
+      throw new Error('Falta el ID de documento del rollo para guardar el código de tienda.')
+    }
     const prefijo = normalizarPrefijoTela(c?.prefijo)
-    const numero = c?.numero === null || c?.numero === undefined || String(c.numero).trim() === ''
-      ? null
-      : Math.floor(Number(c.numero))
+    const numero =
+      c?.numero === null || c?.numero === undefined || String(c.numero).trim() === ''
+        ? null
+        : Math.floor(Number(c.numero))
     if (numero !== null && (!Number.isFinite(numero) || numero <= 0)) {
-      throw new Error(`Número inválido para el rollo ${c?.docId || ''}.`)
+      throw new Error(`Número inválido para el rollo ${docId}.`)
     }
     if (numero !== null && !prefijo) {
       throw new Error('El tipo de tela no tiene prefijo definido. Defínalo primero en Tipos de Tela.')
     }
-    return { docId: String(c.docId), prefijo, numero }
+    return { docId, prefijo, numero }
   })
+
+  // Evita dos entradas distintas para el mismo docId en un mismo guardado
+  const porDocId = new Map()
+  for (const c of norm) {
+    porDocId.set(c.docId, c)
+  }
+  const cambiosUnicos = Array.from(porDocId.values())
 
   // Ningún código completo (PREFIJO+NUMERO) repetido dentro del mismo lote
   const vistosEnLote = new Map()
-  for (const c of norm) {
+  for (const c of cambiosUnicos) {
     if (c.numero === null) continue
     const clave = `${c.prefijo}${c.numero}`
     if (vistosEnLote.has(clave)) {
@@ -531,38 +549,49 @@ export async function guardarCodigosTiendaTransaccion(envId, companyId, cambios 
     // 1. Lee TODOS los rollos involucrados dentro de la transacción
     const refs = new Map()
     const snaps = new Map()
-    for (const c of norm) {
-      if (!refs.has(c.docId)) {
-        const ref = doc(db, `environments/${envId}/${TEXTIL_COLS.stock}`, c.docId)
-        refs.set(c.docId, ref)
-      }
+    for (const c of cambiosUnicos) {
+      const ref = doc(db, `environments/${envId}/${TEXTIL_COLS.stock}`, c.docId)
+      refs.set(c.docId, ref)
     }
     for (const [docId, ref] of refs.entries()) {
       const snap = await tx.get(ref)
       if (!snap.exists()) {
         throw new Error(`El rollo ${docId} ya no existe en Stock actual.`)
       }
+      const data = snap.data() || {}
+      if (data.deleted) {
+        throw new Error(`El rollo ${docId} está eliminado y no admite cambios de código.`)
+      }
+      if (String(data.companyId ?? '') !== companyBuscada) {
+        throw new Error(`El rollo ${docId} no pertenece a la empresa activa.`)
+      }
       snaps.set(docId, snap)
     }
 
-    // 2. Reconstruye los números ocupados por OTROS rollos, agrupados por prefijo
-    //    (excluye los documentos de este lote: ellos mismos pueden conservar
-    //    o cambiar su número en esta misma transacción).
-    const excluir = norm.map((c) => c.docId)
+    // 2. Reconstruye los números ocupados por OTROS rollos de la misma empresa,
+    //    agrupados por prefijo (excluye los documentos de este lote).
+    const excluir = cambiosUnicos.map((c) => c.docId)
     const usadosPorPrefijo = new Map()
-    const prefijosEnLote = new Set(norm.filter((c) => c.numero !== null).map((c) => c.prefijo))
+    const prefijosEnLote = new Set(
+      cambiosUnicos.filter((c) => c.numero !== null).map((c) => c.prefijo)
+    )
     for (const pref of prefijosEnLote) {
-      const mapaPref = await numerosUsadosCodigoTienda(envId, excluir, pref)
+      const mapaPref = await numerosUsadosCodigoTienda(envId, excluir, pref, companyBuscada)
       usadosPorPrefijo.set(pref, mapaPref)
     }
 
     // 3. Asigna / corrige / limpia cada código
     const asignaciones = []
-    for (const c of norm) {
+    for (const c of cambiosUnicos) {
       const snap = snaps.get(c.docId)
       const data = snap.data() || {}
       const codigoPrevio = data?.codigoTienda || null
+      const numeroPrevio =
+        data?.codigoTiendaNumero === null || data?.codigoTiendaNumero === undefined
+          ? null
+          : Number(data.codigoTiendaNumero)
       const cantActual = Math.max(1, Number(data?.cantidadRollos) || 1)
+      const ahora = serverTimestamp()
 
       if (c.numero === null) {
         // LIMPIAR código (solo aplica a documentos de 1 rollo con código)
@@ -570,9 +599,9 @@ export async function guardarCodigosTiendaTransaccion(envId, companyId, cambios 
           tx.update(refs.get(c.docId), {
             codigoTienda: null,
             codigoTiendaNumero: null,
-            codigoTiendaActualizadoEn: serverTimestamp(),
+            codigoTiendaActualizadoEn: ahora,
             codigoTiendaActualizadoPor: actor?.usuarioNombre || '',
-            updatedAt: serverTimestamp(),
+            updatedAt: ahora,
           })
           asignaciones.push({
             docId: c.docId,
@@ -584,24 +613,22 @@ export async function guardarCodigosTiendaTransaccion(envId, companyId, cambios 
         continue
       }
 
-      // Verifica contra números ocupados por otros rollos del MISMO prefijo
+      // Verifica contra números ocupados por otros rollos del MISMO prefijo y empresa
       const mapaPref = usadosPorPrefijo.get(c.prefijo) || new Map()
       const ocupadoPor = mapaPref.get(c.numero)
       if (ocupadoPor) {
         throw new Error(
-          `El código ${c.prefijo}${c.numero} ya está ocupado por "${ocupadoPor.codigo}" (${
-            ocupadoPor.telaNombre || 'otra tela'
+          `El código ${c.prefijo}${c.numero} ya está ocupado por "${ocupadoPor.codigo}" (${ocupadoPor.telaNombre || 'otra tela'
           }). Actualice y pruebe otro número.`
         )
       }
 
       const prefijoDoc = normalizarPrefijoTela(c.prefijo)
       const codigoFinal = `${prefijoDoc}${c.numero}`
-      const ahora = serverTimestamp()
 
       if (cantActual > 1) {
         // LOTE de N rollos: se separa 1 rollo en un documento nuevo con el
-        // código; el lote original queda con N-1 rollos sin ese código.
+        // código; el lote original queda con N-1 rollos sin código heredado.
         const copia = { ...data }
         delete copia.id
         copia.cantidadRollos = 1
@@ -621,13 +648,12 @@ export async function guardarCodigosTiendaTransaccion(envId, companyId, cambios 
             detalle: `Se separó 1 rollo del lote (quedan ${cantActual - 1}) y se le asignó el código de tienda ${codigoFinal}.`,
           },
         ]
-        const nuevoRef = doc(
-          getDbInstance(envId),
-          `environments/${envId}/${TEXTIL_COLS.stock}`
-        )
+        const nuevoRef = doc(db, `environments/${envId}/${TEXTIL_COLS.stock}`)
         tx.set(nuevoRef, copia)
         tx.update(refs.get(c.docId), {
           cantidadRollos: cantActual - 1,
+          codigoTienda: null,
+          codigoTiendaNumero: null,
           updatedAt: ahora,
           historialTrazabilidad: [
             ...(Array.isArray(data.historialTrazabilidad) ? data.historialTrazabilidad : []),
@@ -650,7 +676,11 @@ export async function guardarCodigosTiendaTransaccion(envId, companyId, cambios 
         continue
       }
 
-      // Documento de 1 rollo: asignación / corrección directa
+      // Documento de 1 rollo: si ya tiene exactamente el mismo código, no reescribe
+      if (codigoPrevio === codigoFinal && numeroPrevio === c.numero) {
+        continue
+      }
+
       tx.update(refs.get(c.docId), {
         codigoTienda: codigoFinal,
         codigoTiendaNumero: c.numero,
@@ -668,9 +698,24 @@ export async function guardarCodigosTiendaTransaccion(envId, companyId, cambios 
     return asignaciones
   })
 
+  if (resultado.length > 0 && actor) {
+    await registrarAuditoria(envId, {
+      companyId: companyBuscada,
+      actor,
+      operacion: 'asignar_codigo_tienda',
+      coleccion: TEXTIL_COLS.stock,
+      registroId: resultado[0].docId,
+      registroLabel: resultado.map((r) => r.codigoTienda || 'SIN_CODIGO').join(', '),
+      diferencias: resultado.map((r) => ({
+        campo: `codigoTienda:${r.docId}`,
+        antes: r.codigoPrevio || '(vacío)',
+        despues: r.codigoTienda || '(limpiado)',
+      })),
+    })
+  }
+
   return { guardados: resultado.length, codigos: resultado }
 }
-
 // ---------------------------------------------------------------------------
 // MOTOR DE VARIABLES (port de prov_tela_variable.js / presupuesto.js)
 // ---------------------------------------------------------------------------
@@ -896,8 +941,8 @@ export function obtenerMetrajeRollo(rol, cfg, columnas = []) {
 export function obtenerPrecioEfectivoRollo(rol, cfg) {
   const raw =
     rol?.precioPersonalizado !== null &&
-    rol?.precioPersonalizado !== undefined &&
-    String(rol.precioPersonalizado).trim() !== ''
+      rol?.precioPersonalizado !== undefined &&
+      String(rol.precioPersonalizado).trim() !== ''
       ? rol.precioPersonalizado
       : cfg?.precio ?? 0
   return redondearMax5(parseFloat(raw || 0) || 0)
@@ -933,12 +978,12 @@ export function calcularSubtotalRollo(rol, cfg, columnas = []) {
 export function calcularTotalesPedidoPorMoneda(pedido) {
   const totales = {}
   const columnas = pedido?.columnasCache || []
-  ;(pedido?.configuraciones || []).forEach((cfg) => {
-    const monId = cfg.monedaId ?? null
-    const sub = (cfg.rollos || []).reduce((acc, rol) => acc + calcularSubtotalRollo(rol, cfg, columnas), 0)
-    const prev = totales[monId] || 0
-    totales[monId] = redondearMax5(prev + sub)
-  })
+    ; (pedido?.configuraciones || []).forEach((cfg) => {
+      const monId = cfg.monedaId ?? null
+      const sub = (cfg.rollos || []).reduce((acc, rol) => acc + calcularSubtotalRollo(rol, cfg, columnas), 0)
+      const prev = totales[monId] || 0
+      totales[monId] = redondearMax5(prev + sub)
+    })
   return totales
 }
 

@@ -66,6 +66,98 @@ const fmtMonto = (n) =>
     maximumFractionDigits: 2,
   })
 
+const resolverCodigoColorProveedor = (relaciones = [], proveedorId, telaId, colorId) => {
+  const pId = String(proveedorId ?? '').trim()
+  const tId = String(telaId ?? '').trim()
+  const cId = String(colorId ?? '').trim()
+  if (!pId || !tId || !cId || !Array.isArray(relaciones)) return ''
+  const match = relaciones.find(
+    (rel) =>
+      rel &&
+      !rel.deleted &&
+      rel.enabled !== false &&
+      String(rel.proveedorId ?? '').trim() === pId &&
+      String(rel.telaId ?? '').trim() === tId &&
+      String(rel.colorId ?? '').trim() === cId
+  )
+  return String(match?.codigoProveedor ?? '').trim()
+}
+
+function limpiarNumeroRollo(valor = '') {
+  return String(valor || '')
+    .trim()
+    .replace(/^r[-_\s#]*/i, '')
+    .trim()
+}
+
+function separarPrefijoYNumeroRollo(codigoTienda = '', numeroRollo = '', prefijoGuardado = '') {
+  const cod = String(codigoTienda || '').trim()
+  const prefDirecto = String(prefijoGuardado || '').trim()
+  const numLimpio = limpiarNumeroRollo(numeroRollo)
+
+  // Prioridad #1: usar codigoTienda exacto (ej. "T3" -> prefijo "T", numero "3")
+  if (cod) {
+    const match = cod.match(/^([A-Za-zÁÉÍÓÚÑáéíóúñ]+)[-_\s#]*(?:r[-_\s#]*)?(\d+.*)$/i)
+    if (match) {
+      return {
+        prefijo: match[1],
+        numero: limpiarNumeroRollo(match[2]),
+      }
+    }
+    return {
+      prefijo: cod,
+      numero: numLimpio,
+    }
+  }
+
+  // Fallback si no hay codigoTienda
+  if (prefDirecto && numLimpio) {
+    return { prefijo: prefDirecto, numero: numLimpio }
+  }
+
+  if (numLimpio) {
+    const matchNum = numLimpio.match(/^([A-Za-z]+)[-_\s#]*(\d+.*)$/)
+    if (matchNum) {
+      return {
+        prefijo: prefDirecto || matchNum[1],
+        numero: limpiarNumeroRollo(matchNum[2]),
+      }
+    }
+  }
+
+  return { prefijo: prefDirecto, numero: numLimpio }
+}
+
+function EtiquetaCodigoRollo({
+  codigoColor = '',
+  prefijo = '',
+  numeroRollo = '',
+  agrupado = false,
+}) {
+  const codColorTxt = String(codigoColor || '').trim() || 'SIN-COD'
+  const prefTxt = String(prefijo || '').trim() || 'SIN-PRE'
+  const numTxt = limpiarNumeroRollo(numeroRollo)
+  const codigoRollo = agrupado || !numTxt ? prefTxt : `${prefTxt}${numTxt}`
+
+  return (
+    <span
+      className="trs-cod-pair"
+      title={
+        agrupado
+          ? 'Agrupado: (código de color)(prefijo)'
+          : 'Individual: (código de color)(código de tienda)'
+      }
+    >
+      <span className="trs-cod-grupo">
+        (<span className="trs-cod-color">{codColorTxt}</span>)
+      </span>
+      <span className="trs-cod-grupo">
+        (<span className="trs-cod-rollo">{codigoRollo}</span>)
+      </span>
+    </span>
+  )
+}
+
 const esEditableAntesDeEnvio = (t) => {
   const est = String(t?.estado || '').toUpperCase()
   return (
@@ -320,6 +412,52 @@ function TraspasosResponsivoStyles() {
         max-width: 100%;
         overflow-x: clip;
         padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+      }
+
+      /* Códigos siempre visibles y con colores distinguibles */
+      .trs-cod-pair {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        flex-wrap: wrap;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 0.78rem;
+        font-weight: 800;
+        line-height: 1.2;
+      }
+      .trs-cod-grupo {
+        display: inline-flex;
+        align-items: center;
+        color: #334155;
+      }
+      .trs-cod-color {
+        padding: 1px 6px;
+        border-radius: 5px;
+        background: #e0e7ff;
+        color: #3730a3;
+        border: 1px solid #a5b4fc;
+      }
+      .trs-cod-prefijo {
+        padding: 1px 5px;
+        border-radius: 5px 0 0 5px;
+        background: #ffedd5;
+        color: #9a3412;
+        border: 1px solid #fdba74;
+      }
+      .trs-cod-rollo {
+        padding: 1px 6px;
+        border-radius: 5px;
+        background: #ffedd5;
+        color: #9a3412;
+        border: 1px solid #fdba74;
+      }
+      .trs-cod-numero {
+        padding: 1px 6px;
+        border-radius: 0 5px 5px 0;
+        background: #ccfbf1;
+        color: #115e59;
+        border: 1px solid #5eead4;
+        border-left: none;
       }
 
       .trs-screen .input,
@@ -965,7 +1103,6 @@ export default function TraspasosScreen() {
   } = useAuth()
   const confirm = useConfirm()
   const toast = useToast()
-  // Notificaciones: apertura directa de una solicitud (?traspaso=<id>)
   const [searchParams, setSearchParams] = useSearchParams()
 
   const [activeTab, setActiveTab] = useState('traspasos')
@@ -1118,15 +1255,17 @@ export default function TraspasosScreen() {
       return
     }
     try {
-      const [traspasos, colores, relaciones, unidades, sucursalesLista] = await Promise.all([
-        listarTraspasos(envId, companyId),
-        listarTextil(envId, TEXTIL_COLS.colores, companyId).catch(() => []),
-        listarTextil(envId, TEXTIL_COLS.provTelaVariable, companyId).catch(() => []),
-        listarTextil(envId, TEXTIL_COLS.unidades, companyId).catch(() => []),
-        isSuperAdmin
-          ? Promise.resolve(sucursales)
-          : cargarSucursales(envId, companyId).catch(() => branchOptions),
-      ])
+      const [traspasos, colores, relaciones, unidades, provTelaColor, sucursalesLista] =
+        await Promise.all([
+          listarTraspasos(envId, companyId),
+          listarTextil(envId, TEXTIL_COLS.colores, companyId).catch(() => []),
+          listarTextil(envId, TEXTIL_COLS.provTelaVariable, companyId).catch(() => []),
+          listarTextil(envId, TEXTIL_COLS.unidades, companyId).catch(() => []),
+          listarTextil(envId, TEXTIL_COLS.provTelaColor, companyId).catch(() => []),
+          isSuperAdmin
+            ? Promise.resolve(sucursales)
+            : cargarSucursales(envId, companyId).catch(() => branchOptions),
+        ])
       const colorHexMap = {}
       for (const c of colores || []) {
         if (c?.id != null) {
@@ -1138,10 +1277,18 @@ export default function TraspasosScreen() {
         colorHexMap,
         relaciones,
         unidades,
+        provTelaColor,
         sucursalesCatalogo: sucursalesLista?.length ? sucursalesLista : sucursales,
       })
     } catch (e) {
-      setData({ traspasos: [], colorHexMap: {}, relaciones: [], unidades: [], sucursalesCatalogo: [] })
+      setData({
+        traspasos: [],
+        colorHexMap: {},
+        relaciones: [],
+        unidades: [],
+        provTelaColor: [],
+        sucursalesCatalogo: [],
+      })
       toast.error(e.message || 'No se pudo cargar los traspasos.')
     }
   }
@@ -1151,12 +1298,6 @@ export default function TraspasosScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [envId, companyId, branchId])
 
-  // ------------------------------------------------------------------
-  // NOTIFICACIONES: apertura directa de una solicitud de traspaso.
-  // Al llegar con ?traspaso=<id> (clic en la campana) se expande el
-  // detalle de ese traspaso, se ajustan los filtros para que sea visible
-  // y se limpia el parámetro (así "atrás" no reabre la búsqueda).
-  // ------------------------------------------------------------------
   const traspasoDesdeUrl = searchParams.get('traspaso')
 
   useEffect(() => {
@@ -1166,7 +1307,6 @@ export default function TraspasosScreen() {
       (t) => String(t.id) === String(traspasoDesdeUrl)
     )
 
-    // Limpiar el parámetro en cualquier caso para no repetir la apertura
     setSearchParams({}, { replace: true })
 
     if (!encontrado) {
@@ -1180,7 +1320,6 @@ export default function TraspasosScreen() {
     if (esTraspasoAutomatico(encontrado)) setMostrarAutomaticas(true)
     setExpandedId(String(encontrado.id))
 
-    // Desplazar la lista hasta la fila del traspaso (tabla y tarjeta móvil)
     const timer = window.setTimeout(() => {
       try {
         document
@@ -1345,6 +1484,15 @@ export default function TraspasosScreen() {
     data?.colorHexMap?.[String(item?.colorId || '')] ||
     '#cbd5e1'
 
+  const codigoColorDe = (item) =>
+    String(item?.codigoColorProveedor || item?.codigoColor || '').trim() ||
+    resolverCodigoColorProveedor(
+      data?.provTelaColor || [],
+      item?.proveedorId,
+      item?.telaId,
+      item?.colorId
+    )
+
   const renderAccionesEnTransito = (t) => {
     const esDestino = esSucursalDestino(t)
     const puedeRecibir = puedeRecibirTraspaso(t)
@@ -1492,6 +1640,14 @@ export default function TraspasosScreen() {
             const cantMostrar = recCerrado
               ? recCerrado.cantidadRecibida
               : Number(item.cantidadRollos) || 0
+            const esAgrupado = item.tipo !== 'ROLLO_ABIERTO' && cantMostrar > 1
+            const codColor = codigoColorDe(item)
+            const { prefijo, numero } = separarPrefijoYNumeroRollo(
+              item.codigoTienda,
+              item.origenNumeroRollo || item.numeroRollo,
+              item.prefijoRollo
+            )
+
             const metrosBase = redondearMetros(
               item.tipo === 'ROLLO_ABIERTO'
                 ? Number(item.metraje) || 0
@@ -1515,6 +1671,12 @@ export default function TraspasosScreen() {
                     <strong>{item.telaNombre || '—'}</strong>
                     <span>·</span>
                     <EsferaColor nombre={item.colorNombre} hex={colorHexDe(item)} />
+                    <EtiquetaCodigoRollo
+                      codigoColor={codColor}
+                      prefijo={prefijo}
+                      numeroRollo={numero}
+                      agrupado={esAgrupado}
+                    />
                   </span>
 
                   {item.tipo === 'ROLLO_ABIERTO' ? (
@@ -1909,6 +2071,7 @@ export default function TraspasosScreen() {
           envId={envId}
           actor={actor}
           colorHexMap={data?.colorHexMap || {}}
+          provTelaColor={data?.provTelaColor || []}
           readOnly={!esSucursalDestino(recepcionTraspaso) || !puedeRecibirPorRol}
           onVolver={() => setRecepcionTraspaso(null)}
           onDevolver={() => {
@@ -1936,6 +2099,7 @@ export default function TraspasosScreen() {
           colorHexMap={data?.colorHexMap || {}}
           relaciones={data?.relaciones || []}
           unidades={data?.unidades || []}
+          provTelaColor={data?.provTelaColor || []}
           onVolver={() => setEditorState(null)}
           onSaved={() => {
             setEditorState(null)
@@ -2664,6 +2828,7 @@ function RecepcionTraspasoVista({
   envId,
   actor,
   colorHexMap = {},
+  provTelaColor = [],
   readOnly = false,
   onVolver,
   onDevolver,
@@ -2706,6 +2871,15 @@ function RecepcionTraspasoVista({
 
   const hexDe = (item) =>
     item?.colorHex || item?.hex || colorHexMap[String(item?.colorId || '')] || '#cbd5e1'
+
+  const codColorDe = (item) =>
+    String(item?.codigoColorProveedor || item?.codigoColor || '').trim() ||
+    resolverCodigoColorProveedor(
+      provTelaColor,
+      item?.proveedorId,
+      item?.telaId,
+      item?.colorId
+    )
 
   const opcionesTelas = useMemo(() => {
     const mapa = new Map()
@@ -2763,6 +2937,8 @@ function RecepcionTraspasoVista({
             item.proveedorNombre,
             item.telaNombre,
             item.colorNombre,
+            item.codigoColorProveedor,
+            item.codigoTienda,
             item.configuracion,
             item.origenNumeroRollo,
           ]
@@ -3078,6 +3254,13 @@ function RecepcionTraspasoVista({
               </p>
             ) : (
               itemsFiltrados.map(({ item, idx }) => {
+                const codColor = codColorDe(item)
+                const { prefijo, numero } = separarPrefijoYNumeroRollo(
+                  item.codigoTienda,
+                  item.origenNumeroRollo || item.numeroRollo,
+                  item.prefijoRollo
+                )
+
                 if (item.tipo === 'ROLLO_ABIERTO') {
                   const claveAbierto = item.rolloAbiertoId || `idx_${idx}`
                   const valMet = validacionesAbiertos[claveAbierto] ?? ''
@@ -3092,6 +3275,12 @@ function RecepcionTraspasoVista({
                           <strong>{item.telaNombre || '—'}</strong>
                           <span>·</span>
                           <EsferaColor nombre={item.colorNombre} hex={hexDe(item)} />
+                          <EtiquetaCodigoRollo
+                            codigoColor={codColor}
+                            prefijo={prefijo}
+                            numeroRollo={numero}
+                            agrupado={false}
+                          />
                         </span>
                         <span className="cell-sub">
                           Rollo {item.origenNumeroRollo || idCorto(claveAbierto)} · Declarado:{' '}
@@ -3139,6 +3328,7 @@ function RecepcionTraspasoVista({
                 const dec = Number(item.cantidadRollos) || 0
                 const rec = Math.max(0, Math.floor(Number(cantidadesRecibidas[idx]) || 0))
                 const dif = rec - dec
+                const esAgrupado = dec > 1
 
                 return (
                   <div className="trs-stock-fila" key={idx}>
@@ -3149,6 +3339,12 @@ function RecepcionTraspasoVista({
                         <strong>{item.telaNombre || '—'}</strong>
                         <span>·</span>
                         <EsferaColor nombre={item.colorNombre} hex={hexDe(item)} />
+                        <EtiquetaCodigoRollo
+                          codigoColor={codColor}
+                          prefijo={prefijo}
+                          numeroRollo={numero}
+                          agrupado={esAgrupado}
+                        />
                       </span>
                       <span className="cell-sub">
                         Enviado: <strong>{dec}</strong> rollo(s) × {formatMetros(item.metrajePorRollo)} m
@@ -3289,6 +3485,7 @@ function FormularioTraspasoVista({
   colorHexMap = {},
   relaciones = [],
   unidades = [],
+  provTelaColor = [],
   onVolver,
   onSaved,
 }) {
@@ -3457,36 +3654,44 @@ function FormularioTraspasoVista({
         const clave = `stock:${String(s.id)}`
         const comp = Number(comprometidos.cerradosPorClave[clave]) || 0
         const disp = Math.max(0, (Number(s.rollosDisponibles) || 0) - comp)
+        const codColor =
+          String(s?.codigoColorProveedor || s?.codigoColor || '').trim() ||
+          resolverCodigoColorProveedor(provTelaColor, s.proveedorId, s.telaId, s.colorId)
         return {
           ...s,
           tipoItem: 'ROLLO_CERRADO',
           claveItem: String(s.id),
           comprometidoPendiente: comp,
           disponibleReal: disp,
+          codigoColorProveedor: codColor,
           cfgTexto: formatearConfiguracionStockCentral(s, relaciones, unidades),
           esIngresoDirecto: esIngresoDirectoStock(s),
         }
       })
       .filter((s) => s.disponibleReal > 0 || (seleccionCerrados[s.id] || 0) > 0)
-  }, [stockEnOrigen, comprometidos, seleccionCerrados, relaciones, unidades])
+  }, [stockEnOrigen, comprometidos, seleccionCerrados, relaciones, unidades, provTelaColor])
 
   const rollosAbiertosDisponibles = useMemo(() => {
     return stockEnOrigen
       .filter((s) => Boolean(s.esRolloAbierto))
       .map((s) => {
         const yaComprometido = comprometidos.abiertosIds.has(String(s.id))
+        const codColor =
+          String(s?.codigoColorProveedor || s?.codigoColor || '').trim() ||
+          resolverCodigoColorProveedor(provTelaColor, s.proveedorId, s.telaId, s.colorId)
         return {
           ...s,
           tipoItem: 'ROLLO_ABIERTO',
           claveItem: String(s.id),
           yaComprometido,
+          codigoColorProveedor: codColor,
           metrajeRollo: Number(s.metrajeDisponible) || Number(s.metrajePorRollo) || 0,
           cfgTexto: formatearConfiguracionStockCentral(s, relaciones, unidades),
           esIngresoDirecto: esIngresoDirectoStock(s),
         }
       })
       .filter((s) => !s.yaComprometido || seleccionAbiertos.has(String(s.id)))
-  }, [stockEnOrigen, comprometidos, seleccionAbiertos, relaciones, unidades])
+  }, [stockEnOrigen, comprometidos, seleccionAbiertos, relaciones, unidades, provTelaColor])
 
   const catalogosBase = useMemo(() => {
     const listaBase = permitirRollosAbiertos
@@ -3539,6 +3744,7 @@ function FormularioTraspasoVista({
           r.proveedorNombre,
           r.telaNombre,
           r.colorNombre,
+          r.codigoColorProveedor,
           r.numeroRollo,
           r.codigoTienda,
           r.cfgTexto,
@@ -3573,14 +3779,19 @@ function FormularioTraspasoVista({
           colorId: r.colorId || '',
           colorNombre: r.colorNombre || 'Sin color',
           colorHex: r.colorHex || colorHexMap[String(r.colorId || '')] || '#cbd5e1',
+          codigoColorProveedor: r.codigoColorProveedor || '',
           cerrados: [],
           abiertos: [],
         })
       }
+      const grupo = mapa.get(claveColor)
+      if (!grupo.codigoColorProveedor && r.codigoColorProveedor) {
+        grupo.codigoColorProveedor = r.codigoColorProveedor
+      }
       if (r.esRolloAbierto) {
-        mapa.get(claveColor).abiertos.push(r)
+        grupo.abiertos.push(r)
       } else {
-        mapa.get(claveColor).cerrados.push(r)
+        grupo.cerrados.push(r)
       }
     }
 
@@ -3613,8 +3824,17 @@ function FormularioTraspasoVista({
             .map((rl) => extraerAlturaDeTexto(rl.cfgTexto || ''))
             .find(Boolean) || ''
 
+        const primerSeparado =
+          [...g.cerrados, ...g.abiertos]
+            .map((rl) =>
+              separarPrefijoYNumeroRollo(rl.codigoTienda, rl.numeroRollo, rl.prefijoRollo)
+            )
+            .find((x) => x.prefijo) || { prefijo: '', numero: '' }
+
         return {
           ...g,
+          primerPrefijo: primerSeparado.prefijo,
+          primerNumero: primerSeparado.numero,
           unidadesCerrados: expCerrados.unidades,
           metrosCerrados: expCerrados.metros,
           unidadesAbiertos: expAbiertos.unidades,
@@ -3701,6 +3921,11 @@ function FormularioTraspasoVista({
     for (const r of rollosCerradosDisponibles) {
       const cant = Number(seleccionCerrados[r.id]) || 0
       if (cant <= 0) continue
+      const { prefijo, numero } = separarPrefijoYNumeroRollo(
+        r.codigoTienda,
+        r.numeroRollo,
+        r.prefijoRollo
+      )
       items.push({
         tipo: 'ROLLO_CERRADO',
         origenStockId: r.id,
@@ -3711,6 +3936,10 @@ function FormularioTraspasoVista({
         colorId: r.colorId || '',
         colorNombre: r.colorNombre || '',
         colorHex: r.colorHex || colorHexMap[String(r.colorId || '')] || '#cbd5e1',
+        codigoColorProveedor: r.codigoColorProveedor || '',
+        codigoTienda: r.codigoTienda || '',
+        prefijoRollo: prefijo,
+        numeroRollo: numero,
         cantidadRollos: cant,
         metrajePorRollo: Number(r.metrajePorRollo) || 0,
         configuracion: r.cfgTexto || '',
@@ -3723,11 +3952,19 @@ function FormularioTraspasoVista({
       for (const r of rollosAbiertosDisponibles) {
         const k = String(r.id)
         if (!seleccionAbiertos.has(k)) continue
+        const { prefijo, numero } = separarPrefijoYNumeroRollo(
+          r.codigoTienda,
+          r.numeroRollo,
+          r.prefijoRollo
+        )
         items.push({
           tipo: 'ROLLO_ABIERTO',
           origenStockId: r.id,
           rolloAbiertoId: k,
           origenNumeroRollo: r.numeroRollo || idCorto(k),
+          codigoTienda: r.codigoTienda || '',
+          prefijoRollo: prefijo,
+          numeroRollo: numero,
           proveedorId: r.proveedorId || '',
           proveedorNombre: r.proveedorNombre || '',
           telaId: r.telaId || '',
@@ -3735,6 +3972,7 @@ function FormularioTraspasoVista({
           colorId: r.colorId || '',
           colorNombre: r.colorNombre || '',
           colorHex: r.colorHex || colorHexMap[String(r.colorId || '')] || '#cbd5e1',
+          codigoColorProveedor: r.codigoColorProveedor || '',
           cantidadRollos: 1,
           metraje: redondearMetros(r.metrajeRollo || 0),
           metrajePorRollo: redondearMetros(r.metrajeRollo || 0),
@@ -4159,13 +4397,12 @@ function FormularioTraspasoVista({
               <div className="trs-color-grupos">
                 {gruposPorColor.map((grp) => {
                   const estaAbierto = coloresAbiertos[grp.clave] ?? true
-                  const cantSelGrupo = grp.cerrados.reduce(
-                    (acc, rl) => acc + (Number(seleccionCerrados[rl.id]) || 0),
-                    0
-                  ) + grp.abiertos.reduce(
-                    (acc, rl) => acc + (seleccionAbiertos.has(String(rl.id)) ? 1 : 0),
-                    0
-                  )
+                  const cantSelGrupo =
+                    grp.cerrados.reduce((acc, rl) => acc + (Number(seleccionCerrados[rl.id]) || 0), 0) +
+                    grp.abiertos.reduce(
+                      (acc, rl) => acc + (seleccionAbiertos.has(String(rl.id)) ? 1 : 0),
+                      0
+                    )
 
                   const tieneAmbosTipos =
                     grp.unidadesCerrados.length > 0 && grp.unidadesAbiertos.length > 0
@@ -4179,6 +4416,12 @@ function FormularioTraspasoVista({
                     const cantDeEstaUnidad = u.unidadIndex <= cantActual ? 1 : 0
                     const mostrarControlesEnFila =
                       (Number(u.disponibleReal) || 1) === 1 || u.unidadIndex === 1
+                    const { prefijo, numero } = separarPrefijoYNumeroRollo(
+                      u.codigoTienda,
+                      u.numeroRollo,
+                      u.prefijoRollo
+                    )
+                    const esAgrupadoFila = (Number(u.disponibleReal) || 1) > 1
 
                     return (
                       <div
@@ -4189,20 +4432,12 @@ function FormularioTraspasoVista({
                           <span className="trs-rollo-orden">{ordenNum}</span>
                           <div className="trs-rollo-info">
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                              {!u.esRolloAbierto && u.codigoTienda ? (
-                                <span className="chip-codigo-tienda">
-                                  <Icon name="tag" size={11} /> {u.codigoTienda}
-                                </span>
-                              ) : null}
-                              {!u.esRolloAbierto && !u.codigoTienda ? (
-                                <span
-                                  className="chip"
-                                  style={{ background: '#ffe4e6', color: '#b91c1c' }}
-                                  title="Rollo sin código de tienda asignado"
-                                >
-                                  Sin código
-                                </span>
-                              ) : null}
+                              <EtiquetaCodigoRollo
+                                codigoColor={u.codigoColorProveedor || grp.codigoColorProveedor}
+                                prefijo={prefijo}
+                                numeroRollo={numero}
+                                agrupado={esAgrupadoFila}
+                              />
                               <strong>{u.telaNombre || '—'}</strong>
                               <span>·</span>
                               <span>{u.proveedorNombre || '—'}</span>
@@ -4282,18 +4517,26 @@ function FormularioTraspasoVista({
                   const renderFilaAbierto = (u, ordenNum) => {
                     const k = String(u.id)
                     const marcado = seleccionAbiertos.has(k)
+                    const { prefijo, numero } = separarPrefijoYNumeroRollo(
+                      u.codigoTienda,
+                      u.numeroRollo,
+                      u.prefijoRollo
+                    )
                     return (
                       <div key={`${u.id}-${ordenNum}`} className="trs-stock-fila is-rollo-abierto">
                         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, flex: 1 }}>
                           <span className="trs-rollo-orden">{ordenNum}</span>
                           <div className="trs-rollo-info">
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              <EtiquetaCodigoRollo
+                                codigoColor={u.codigoColorProveedor || grp.codigoColorProveedor}
+                                prefijo={prefijo}
+                                numeroRollo={numero}
+                                agrupado={false}
+                              />
                               <strong>{u.telaNombre || '—'}</strong>
                               <span>·</span>
                               <span>{u.proveedorNombre || '—'}</span>
-                              {u.numeroRollo ? (
-                                <span className="chip">Rollo {u.numeroRollo}</span>
-                              ) : null}
                             </span>
                             <span className="cell-sub">
                               Metraje disponible: <strong>{formatMetros(u.metrajeRollo)} m</strong>
@@ -4348,6 +4591,12 @@ function FormularioTraspasoVista({
                           <div style={{ minWidth: 0 }}>
                             <div className="trs-color-titulo">
                               <span>{grp.colorNombre}</span>
+                              <EtiquetaCodigoRollo
+                                codigoColor={grp.codigoColorProveedor}
+                                prefijo={grp.primerPrefijo}
+                                numeroRollo={grp.primerNumero}
+                                agrupado={grp.totalUnidades > 1}
+                              />
                             </div>
                             <div className="trs-color-subtitulo">
                               {grp.alturaDetectada ? `${grp.alturaDetectada} · ` : ''}
