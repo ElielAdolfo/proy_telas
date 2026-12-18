@@ -78,6 +78,9 @@ const registry = {
   ventas_reporte_stock_sucursal: lazy(
     () => import('./ventas/screens/ReporteStockSucursalScreen')
   ),
+  resumido: lazy(
+    () => import('./ventas/screens/ReporteStockSucursalResumidoScreen')
+  ),
 }
 
 export function getModule(key) {

@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useState } from 'react'
-import { Outlet } from 'react-router-dom'
+import { Outlet, useLocation } from 'react-router-dom'
 import { Sidebar } from './Sidebar'
 import { Header } from './Header'
 import { FullLoading } from '../Spinner'
@@ -17,13 +17,14 @@ import { logout } from '../../services/authService'
  */
 export function MainLayout({ children }) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const { pathname } = useLocation()
   const { user } = useAuth()
   const { envId } = useEnvironment()
   const confirm = useConfirm()
   const toast = useToast()
 
-  // Cierra el drawer móvil al cambiar de ruta
-  useEffect(() => setSidebarOpen(false), [])
+  // Cierra el drawer móvil cada vez que cambia la pantalla.
+  useEffect(() => setSidebarOpen(false), [pathname])
 
   if (!user) return null
 

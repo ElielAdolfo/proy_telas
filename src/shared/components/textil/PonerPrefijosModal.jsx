@@ -1,16 +1,16 @@
 // ============================================================================
-// MODAL "PONER CÓDIGOS DE TIENDA" (prefijos + correlativo global)
+// MODAL "PONER CÓDIGOS DE TIENDA" (correlativo independiente por prefijo)
 // ============================================================================
 // Se abre desde Stock actual con el botón "Poner prefijos" de cada grupo
 // (proveedor + tipo de tela + color). Permite asignar, corregir o limpiar el
 // código único de tienda de cada rollo CERRADO del grupo.
 //
-// Reglas confirmadas:
-//  - El número es el correlativo GLOBAL del sistema: Autocompletar sugiere
-//    máximo usado + 1 (sin reiniciar por tipo ni por empresa).
-//  - Un número ya ocupado por otro rollo NO se puede usar (error).
-//  - Si el número salta (ej. máximo 3 y se teclea 6) se avisa "Se saltó
-//    T4-T5" y se ofrece [Aceptar 6] o [Usar 4].
+// Reglas:
+//  - Cada prefijo lleva su propio correlativo de 1 a N (P1, P2..., R1, R2...,
+//    M1, M2...): Autocompletar sugiere máximo usado de ESE prefijo + 1.
+//  - Un código ya ocupado por otro rollo del mismo prefijo NO se puede usar.
+//  - Si el número salta (ej. máximo 3 y se teclea 6, o vacío y se teclea 3)
+//    se avisa y se ofrece [Aceptar N] o [Usar siguiente].
 //  - Completar un hueco histórico libre NO genera advertencia.
 //  - El guardado usa una transacción de Firestore que revalida todo.
 // ============================================================================
@@ -123,7 +123,7 @@ export function PonerPrefijosModal({ open, envId, companyId, grupo, tipoTela, ac
   const textoSobreColor = colorTextoLegibleParaFondo(colorHex)
   const tieneFondoColor = Boolean(parsearHexRgb(colorHex) && textoSobreColor)
 
-  // Carga inicial: filas + números usados en todo el sistema
+  // Carga inicial: filas + números usados SOLO para este prefijo
   useEffect(() => {
     if (!open || !envId) return undefined
     let vivo = true
@@ -131,7 +131,12 @@ export function PonerPrefijosModal({ open, envId, companyId, grupo, tipoTela, ac
     setErrorGeneral('')
     setSaltosAceptados(new Set())
     setFilas(construirFilasCodigos(grupo))
-    numerosUsadosCodigoTienda(envId)
+    if (!prefijoTela) {
+      setUsados(new Map())
+      setCargando(false)
+      return undefined
+    }
+    numerosUsadosCodigoTienda(envId, [], prefijoTela)
       .then((mapa) => {
         if (vivo) setUsados(mapa)
       })
@@ -144,14 +149,14 @@ export function PonerPrefijosModal({ open, envId, companyId, grupo, tipoTela, ac
     return () => {
       vivo = false
     }
-  }, [open, envId, grupo])
+  }, [open, envId, grupo, prefijoTela])
 
   const docIdsDelGrupo = useMemo(
     () => new Set((grupo?.documentos || []).map((d) => String(d.id))),
     [grupo]
   )
 
-  // Números ocupados por OTROS rollos (fuera de este grupo)
+  // Números ocupados por OTROS rollos del mismo prefijo (fuera de este grupo)
   const usadosExternos = useMemo(() => {
     const mapa = new Map()
     for (const [n, info] of usados.entries()) {
@@ -196,7 +201,7 @@ export function PonerPrefijosModal({ open, envId, companyId, grupo, tipoTela, ac
       if (externo && String(externo.docId) !== f.docId) {
         resultado.set(f.docId, {
           estado: 'error',
-          mensaje: `El número ${n} ya está ocupado por "${externo.codigo}" (${
+          mensaje: `El código ${prefijoTela}${n} ya está ocupado por "${externo.codigo}" (${
             externo.telaNombre || 'otra tela'
           }).`,
         })
@@ -233,7 +238,7 @@ export function PonerPrefijosModal({ open, envId, companyId, grupo, tipoTela, ac
     if (errorGeneral) setErrorGeneral('')
   }
 
-  // AUTOCOMPLETAR: sugiere el siguiente número libre para cada fila vacía
+  // AUTOCOMPLETAR: sugiere el siguiente número libre para ESTE prefijo
   const autocompletar = () => {
     if (!prefijoTela) {
       setErrorGeneral(
@@ -253,7 +258,7 @@ export function PonerPrefijosModal({ open, envId, companyId, grupo, tipoTela, ac
       })
     )
     setSaltosAceptados(new Set())
-    toast.success(`Sugerido: ${prefijoTela}${siguienteNumero} en adelante (correlativo global).`)
+    toast.success(`Sugerido: ${prefijoTela}${siguienteNumero} en adelante (prefijo ${prefijoTela}).`)
   }
 
   // VERIFICAR: revisa todas las filas y avisa saltos / ocupados
@@ -317,7 +322,7 @@ export function PonerPrefijosModal({ open, envId, companyId, grupo, tipoTela, ac
         if (!f) return false
         // Solo guarda filas cuyo código cambió respecto a lo cargado
         if (c.numero === null) return Boolean(f.codigoActual)
-        return String(f.numeroActual ?? '') !== c.numero || f.esLote
+        return String(f.numeroActual ?? '') !== String(c.numero) || f.esLote
       })
 
     if (cambios.length === 0) {
@@ -480,7 +485,8 @@ export function PonerPrefijosModal({ open, envId, companyId, grupo, tipoTela, ac
             <Icon name="check" size={15} /> Verificar
           </button>
           <span className="cell-sub">
-            Correlativo global del sistema — siguiente número libre: <strong>{prefijoTela}{siguienteNumero}</strong>
+            Correlativo del prefijo <strong>{prefijoTela || '—'}</strong> — siguiente número libre:{' '}
+            <strong>{prefijoTela}{siguienteNumero}</strong>
           </span>
         </div>
 

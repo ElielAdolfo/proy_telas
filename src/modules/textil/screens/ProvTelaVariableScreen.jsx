@@ -220,6 +220,8 @@ export default function ProvTelaVariableScreen() {
 
   const [selectedCompanyId, setSelectedCompanyId] = useState('')
   const [search, setSearch] = useState('')
+  const [telaFilter, setTelaFilter] = useState('')
+  const [proveedorFilter, setProveedorFilter] = useState('')
   const [data, setData] = useState(null)
   const [view, setView] = useState(null)
 
@@ -272,17 +274,27 @@ export default function ProvTelaVariableScreen() {
 
   useEffect(() => {
     setView(null)
+    setTelaFilter('')
+    setProveedorFilter('')
     load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [envId, companyId])
 
   useEffect(() => {
     setSelectedCompanyId('')
+    setTelaFilter('')
+    setProveedorFilter('')
   }, [envId])
 
   const filtered = useMemo(() => {
     if (!data) return null
     let list = data.relaciones
+    if (telaFilter) {
+      list = list.filter((r) => String(r.telaId) === String(telaFilter))
+    }
+    if (proveedorFilter) {
+      list = list.filter((r) => String(r.proveedorId) === String(proveedorFilter))
+    }
     const q = search.trim().toLowerCase()
     if (q) {
       list = list.filter((r) => {
@@ -295,9 +307,9 @@ export default function ProvTelaVariableScreen() {
       })
     }
     return list
-  }, [data, search])
+  }, [data, search, telaFilter, proveedorFilter])
 
-  const filtersActive = Boolean(search.trim())
+  const filtersActive = Boolean(search.trim() || telaFilter || proveedorFilter)
 
   const monedaDefault = data?.monedas?.[0]?.id != null ? String(data.monedas[0].id) : ''
 
@@ -514,6 +526,34 @@ export default function ProvTelaVariableScreen() {
           />
         </div>
 
+        <select
+          className="select"
+          value={telaFilter}
+          onChange={(e) => setTelaFilter(e.target.value)}
+          aria-label="Filtrar por tipo de tela"
+        >
+          <option value="">Todos los tipos de tela</option>
+          {(data?.telas || []).map((t) => (
+            <option key={t.id} value={String(t.id)}>
+              {t.nombre}
+            </option>
+          ))}
+        </select>
+
+        <select
+          className="select"
+          value={proveedorFilter}
+          onChange={(e) => setProveedorFilter(e.target.value)}
+          aria-label="Filtrar por proveedor"
+        >
+          <option value="">Todos los proveedores</option>
+          {(data?.proveedores || []).map((p) => (
+            <option key={p.id} value={String(p.id)}>
+              {p.nombre}
+            </option>
+          ))}
+        </select>
+
         <span className="list-count">{filtered ? `${filtered.length} relación(es)` : ''}</span>
 
         {canCreate ? (
@@ -551,7 +591,7 @@ export default function ProvTelaVariableScreen() {
                     title={filtersActive ? 'Sin resultados' : 'Aún no hay relaciones'}
                     description={
                       filtersActive
-                        ? 'Ajuste la búsqueda para encontrar relaciones Prov + Tela + Variable.'
+                        ? 'Ajuste la búsqueda o los filtros para encontrar relaciones Prov + Tela + Variable.'
                         : 'Cree la primera relación con el botón «Nueva Relación».'
                     }
                   />
@@ -661,7 +701,7 @@ export default function ProvTelaVariableScreen() {
             title={filtersActive ? 'Sin resultados' : 'Aún no hay relaciones'}
             description={
               filtersActive
-                ? 'Ajuste la búsqueda para encontrar relaciones Prov + Tela + Variable.'
+                ? 'Ajuste la búsqueda o los filtros para encontrar relaciones Prov + Tela + Variable.'
                 : 'Cree la primera relación con el botón «Nueva Relación».'
             }
           />

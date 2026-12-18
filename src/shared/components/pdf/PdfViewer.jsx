@@ -1,6 +1,10 @@
 
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { Icon } from '../Icon'
+import {
+  registrarModalAbierto,
+  desregistrarModalAbierto,
+} from '../../services/botonAtrasService'
 
 import * as pdfjsLib from 'pdfjs-dist'
 import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
@@ -60,6 +64,17 @@ export default function PdfViewer({
 
   const pinchStartDistance = useRef(0)
   const pinchStartZoom = useRef(1)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+
+  // El visor PDF participa en la misma pila global que los modales.
+  // Así, Atrás cierra primero el PDF antes de navegar a otra pantalla.
+  useEffect(() => {
+    if (!file) return undefined
+
+    const id = registrarModalAbierto(() => onCloseRef.current?.())
+    return () => desregistrarModalAbierto(id)
+  }, [file])
 
   // 1. Configurar barra de estado de Android.
   useEffect(() => {

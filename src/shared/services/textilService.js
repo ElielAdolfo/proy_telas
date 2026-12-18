@@ -1,4 +1,3 @@
-
 // ============================================================================
 // SERVICIO DEL MÓDULO TEXTIL (integración del sistema Gestión Textil)
 // ============================================================================
@@ -323,19 +322,18 @@ export async function siguienteCodigoPresupuesto(envId, companyId, anio) {
 }
 
 // ---------------------------------------------------------------------------
-// CÓDIGOS ÚNICOS DE TIENDA (prefijo por tipo de tela + correlativo global)
+// CÓDIGOS ÚNICOS DE TIENDA (correlativo INDEPENDIENTE por prefijo)
 // ---------------------------------------------------------------------------
-// Reglas confirmadas con el usuario:
+// Reglas:
 //  - El prefijo es OPCIONAL por tipo de tela: 1-3 letras A-Z, se guarda
 //    en mayúsculas y NO puede repetirse entre tipos de tela ACTIVOS de
 //    la misma empresa.
-//  - El correlativo del código (T1, T2, T3...) es GLOBAL a todo el
-//    sistema: no se reinicia por empresa ni por tipo de tela, y no se
-//    reutilizan números (siguiente = máximo usado + 1).
-//  - Un código de tienda completo (ej. T4) NO puede repetirse en la
-//    empresa (y por el correlativo global, tampoco en el sistema).
+//  - El correlativo (P1, P2, ..., R1, R2, ..., M1, M2...) es INDEPENDIENTE
+//    por prefijo: cada prefijo empieza en 1 y avanza por su cuenta.
+//  - Pueden coexistir P1, R1, M1, T1 al mismo tiempo; solo se prohíbe
+//    repetir el código completo (ej. dos M1).
 //  - El código vive en el documento del rollo en `textil_stock` como
-//    { codigoTienda: 'T4', codigoTiendaNumero: 4 }.
+//    { codigoTienda: 'M1', codigoTiendaNumero: 1 }.
 // ---------------------------------------------------------------------------
 
 /** Normaliza un prefijo: solo A-Z, sin acentos, mayúsculas, máx. 3 letras. */
@@ -347,6 +345,12 @@ export function normalizarPrefijoTela(raw) {
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^A-Z]/g, '')
   return limpio.slice(0, 3)
+}
+
+/** Extrae el prefijo (solo letras iniciales) de un código de tienda (ej. "M14" -> "M"). */
+function extraerPrefijoDeCodigo(codigo) {
+  const m = String(codigo ?? '').trim().toUpperCase().match(/^([A-Z]+)/)
+  return m ? m[1] : ''
 }
 
 /**
@@ -386,21 +390,26 @@ export function tipoConPrefijo(tipos = [], prefijoRaw) {
 }
 
 /**
- * Mapa de números de código de tienda YA USADOS en todo el sistema
- * (numero -> { codigo, telaNombre, docId }). Se pueden excluir docIds
- * (los rollos que se están reeditando en el mismo guardado).
+ * Mapa de números de código de tienda YA USADOS.
+ * Si se indica `prefijoFiltro` (ej. 'M'), filtra únicamente los rollos que
+ * comparten ese prefijo, permitiendo que cada prefijo lleve su propia serie 1..N.
+ * Devuelve Map<numero, { codigo, prefijo, telaNombre, docId }>.
  */
-export async function numerosUsadosCodigoTienda(envId, excluirDocIds = []) {
+export async function numerosUsadosCodigoTienda(envId, excluirDocIds = [], prefijoFiltro = null) {
   const docs = await listAll(envId, TEXTIL_COLS.stock)
   const excl = new Set((excluirDocIds || []).map(String))
+  const prefBuscado = prefijoFiltro ? normalizarPrefijoTela(prefijoFiltro) : ''
   const mapa = new Map()
   for (const d of docs || []) {
     if (!d || d.deleted) continue
     const n = Number(d?.codigoTiendaNumero)
     if (!Number.isFinite(n) || n <= 0) continue
     if (excl.has(String(d.id))) continue
+    const prefDoc = extraerPrefijoDeCodigo(d?.codigoTienda)
+    if (prefBuscado && prefDoc !== prefBuscado) continue
     mapa.set(n, {
       codigo: d?.codigoTienda || '',
+      prefijo: prefDoc,
       telaNombre: d?.telaNombre || '',
       docId: String(d.id),
     })
@@ -408,9 +417,9 @@ export async function numerosUsadosCodigoTienda(envId, excluirDocIds = []) {
   return mapa
 }
 
-/** Número máximo de código de tienda usado en todo el sistema (0 si ninguno). */
-export async function maxNumeroCodigoTienda(envId) {
-  const mapa = await numerosUsadosCodigoTienda(envId)
+/** Número máximo de código de tienda usado para un prefijo (0 si ninguno). */
+export async function maxNumeroCodigoTienda(envId, prefijoFiltro = null) {
+  const mapa = await numerosUsadosCodigoTienda(envId, [], prefijoFiltro)
   let max = 0
   for (const n of mapa.keys()) {
     if (n > max) max = n
@@ -418,16 +427,16 @@ export async function maxNumeroCodigoTienda(envId) {
   return max
 }
 
-/** Siguiente número sugerido por el correlativo global (máximo usado + 1). */
-export async function siguienteNumeroCodigoTienda(envId) {
-  return (await maxNumeroCodigoTienda(envId)) + 1
+/** Siguiente número sugerido para el prefijo (máximo usado de ese prefijo + 1). */
+export async function siguienteNumeroCodigoTienda(envId, prefijoFiltro = null) {
+  return (await maxNumeroCodigoTienda(envId, prefijoFiltro)) + 1
 }
 
 /**
- * Analiza un número manual contra los usados en el sistema.
+ * Analiza un número manual contra los usados del mismo prefijo.
  * Devuelve { ok, salto, faltantes, existente }:
- *  - ok: false si el número ya está ocupado (no se puede guardar).
- *  - salto: true si se saltaron números (el más alto usado + 1 < numero).
+ *  - ok: false si el número ya está ocupado en ese prefijo (no se puede guardar).
+ *  - salto: true si se saltaron números (el más alto usado en ese prefijo + 1 < numero).
  *  - faltantes: lista de números intermedios libres entre el máximo y el
  *    pedido (ej. [4,5] si el máximo es 3 y se pide 6).
  *  - existente: info del rollo que ya usa ese número (cuando ok=false).
@@ -437,8 +446,7 @@ export function analizarNumeroCodigoTienda(numero, usadosMapa) {
   if (!Number.isFinite(n) || n <= 0) {
     return { ok: false, salto: false, faltantes: [], existente: null, error: 'Número inválido.' }
   }
-  const maxUsado = 0
-  let max = maxUsado
+  let max = 0
   for (const k of (usadosMapa || new Map()).keys()) {
     if (k > max) max = k
   }
@@ -459,6 +467,10 @@ export function analizarNumeroCodigoTienda(numero, usadosMapa) {
     for (let i = max + 1; i < n; i += 1) {
       if (!(usadosMapa || new Map()).has(i)) faltantes.push(i)
     }
+  } else if (max === 0 && n > 1) {
+    for (let i = 1; i < n; i += 1) {
+      faltantes.push(i)
+    }
   }
   return { ok: true, salto: faltantes.length > 0, faltantes, existente: null, error: null }
 }
@@ -473,8 +485,8 @@ export function construirCodigoTienda(prefijo, numero) {
 
 /**
  * Guarda (asigna / corrige / limpia) códigos de tienda de uno o más rollos
- * dentro de una TRANSACCIÓN de Firestore, revalidando que ningún número
- * esté ocupado por otro rollo en el momento exacto del guardado.
+ * dentro de una TRANSACCIÓN de Firestore, revalidando que ningún código
+ * (prefijo + número) esté ocupado por otro rollo en el momento exacto del guardado.
  *
  * cambios: [{ docId, prefijo, numero|null }]  (numero null = limpiar código)
  * Devuelve { guardados: n, codigos: [...] }.
@@ -499,18 +511,19 @@ export async function guardarCodigosTiendaTransaccion(envId, companyId, cambios 
     return { docId: String(c.docId), prefijo, numero }
   })
 
-  // Ningún número repetido dentro del mismo lote (contando limpiezas aparte)
+  // Ningún código completo (PREFIJO+NUMERO) repetido dentro del mismo lote
   const vistosEnLote = new Map()
   for (const c of norm) {
     if (c.numero === null) continue
-    if (vistosEnLote.has(c.numero)) {
+    const clave = `${c.prefijo}${c.numero}`
+    if (vistosEnLote.has(clave)) {
       throw new Error(
-        `El número ${c.numero} se asignó a dos rollos distintos en este guardado (${vistosEnLote.get(
-          c.numero
+        `El código ${clave} se asignó a dos rollos distintos en este guardado (${vistosEnLote.get(
+          clave
         )} y ${c.docId}).`
       )
     }
-    vistosEnLote.set(c.numero, c.docId)
+    vistosEnLote.set(clave, c.docId)
   }
 
   const db = getDbInstance(envId)
@@ -532,11 +545,16 @@ export async function guardarCodigosTiendaTransaccion(envId, companyId, cambios 
       snaps.set(docId, snap)
     }
 
-    // 2. Reconstruye los números ocupados por OTROS rollos del sistema
+    // 2. Reconstruye los números ocupados por OTROS rollos, agrupados por prefijo
     //    (excluye los documentos de este lote: ellos mismos pueden conservar
     //    o cambiar su número en esta misma transacción).
     const excluir = norm.map((c) => c.docId)
-    const usados = await numerosUsadosCodigoTienda(envId, excluir)
+    const usadosPorPrefijo = new Map()
+    const prefijosEnLote = new Set(norm.filter((c) => c.numero !== null).map((c) => c.prefijo))
+    for (const pref of prefijosEnLote) {
+      const mapaPref = await numerosUsadosCodigoTienda(envId, excluir, pref)
+      usadosPorPrefijo.set(pref, mapaPref)
+    }
 
     // 3. Asigna / corrige / limpia cada código
     const asignaciones = []
@@ -566,11 +584,12 @@ export async function guardarCodigosTiendaTransaccion(envId, companyId, cambios 
         continue
       }
 
-      // Verifica contra números ocupados por otros rollos
-      const ocupadoPor = usados.get(c.numero)
+      // Verifica contra números ocupados por otros rollos del MISMO prefijo
+      const mapaPref = usadosPorPrefijo.get(c.prefijo) || new Map()
+      const ocupadoPor = mapaPref.get(c.numero)
       if (ocupadoPor) {
         throw new Error(
-          `El número ${c.numero} ya está ocupado por el código "${ocupadoPor.codigo}" (${
+          `El código ${c.prefijo}${c.numero} ya está ocupado por "${ocupadoPor.codigo}" (${
             ocupadoPor.telaNombre || 'otra tela'
           }). Actualice y pruebe otro número.`
         )

@@ -22,9 +22,9 @@ import { FEATURE_PRESETS } from '../../../seeding/initialData'
 const MODULE_KEY = 'submenus'
 
 /**
- * Administración de submenús y sus FUNCIONALIDADES (requerimientos 3.2 y 3.3).
- * Cada submenú define qué operaciones existen dentro de él (ver, nuevo,
- * editar, habilitar/deshabilitar, eliminar, y cualquier otra que se agregue).
+- Administración de submenús y sus FUNCIONALIDADES (requerimientos 3.2 y 3.3).
+- Cada submenú define qué operaciones existen dentro de él (ver, nuevo,
+- editar, habilitar/deshabilitar, eliminar, y cualquier otra que se agregue).
  */
 export default function SubmenusScreen() {
   const { envId } = useEnvironment()
@@ -157,6 +157,7 @@ export default function SubmenusScreen() {
                   <th>Identificador</th>
                   <th>Ruta</th>
                   <th>Funcionalidades</th>
+                  <th>Orden</th>
                   <th>Estado</th>
                   <th style={{ textAlign: 'right' }}>Acciones</th>
                 </tr>
@@ -180,6 +181,7 @@ export default function SubmenusScreen() {
                         <Icon name="shield-check" size={13} /> {featuresOf(s.id).length}
                       </span>
                     </td>
+                    <td className="mono">{s.order ?? 1}</td>
                     <td>
                       <StatusBadge enabled={s.enabled !== false} />
                     </td>
@@ -275,8 +277,8 @@ function SubmenuFormModal({ menus, initial, existingFeatures, onClose, onSaved }
     if (!form.menuId) return setError('Selecciona el menú principal al que pertenece.')
     if (!form.key.trim()) return setError('El identificador interno es obligatorio.')
     if (!form.path.trim()) return setError('La ruta de navegación es obligatoria.')
-    if (!/^[a-z][a-z0-9-]*$/.test(form.key.trim()))
-      return setError('El identificador debe estar en minúsculas, sin espacios (ej.: sucursales).')
+    if (!/^[a-z][a-z0-9_-]*$/.test(form.key.trim()))
+      return setError('El identificador debe estar en minúsculas, sin espacios (ej.: sucursales o ventas_reporte).')
 
     const ok = await confirm({
       title: isEdit ? 'Confirmar modificación' : 'Confirmar creación',
@@ -386,7 +388,10 @@ function SubmenuFormModal({ menus, initial, existingFeatures, onClose, onSaved }
             id="sub-key"
             className="input mono"
             value={form.key}
-            onChange={(e) => setForm((f) => ({ ...f, key: e.target.value }))}
+            onChange={(e) => {
+              setForm((f) => ({ ...f, key: e.target.value }))
+              setError(null)
+            }}
           />
         </Field>
 
